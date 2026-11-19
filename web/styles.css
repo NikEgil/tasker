@@ -4687,3 +4687,147 @@ legend.field-label {
     display: none;
   }
 }
+
+/* ------------------------------------------------------------------ */
+/* Дата синхронизации и размер текста                                  */
+/* ------------------------------------------------------------------ */
+.sync-version-date {
+  display: block;
+  margin-top: 2px;
+  overflow: hidden;
+  color: var(--faint);
+  font-size: 8.5px;
+  line-height: 1.35;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sync-version-date.is-warning {
+  color: var(--accent-ink);
+}
+
+.text-scale-control {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 4px;
+  flex: none;
+  margin-top: 5px;
+}
+
+.text-scale-label {
+  margin-right: auto;
+  color: var(--faint);
+  font-size: 9px;
+}
+
+.text-scale-btn {
+  display: grid;
+  place-items: center;
+  min-width: 23px;
+  height: 22px;
+  padding: 0 4px;
+  border: 1px solid var(--border);
+  border-radius: 6px;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 10px;
+  font-weight: 650;
+  line-height: 1;
+}
+
+.text-scale-btn:hover:not(:disabled) {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.text-scale-btn:disabled {
+  opacity: 0.35;
+  cursor: not-allowed;
+}
+
+.text-scale-value {
+  min-width: 34px;
+  color: var(--muted);
+  font-size: 9px;
+  font-variant-numeric: tabular-nums;
+  text-align: center;
+}
+
+/* Масштаб текста действует только на календарь и карточки задач. */
+:root {
+  --ui-text-scale: 1;
+}
+
+.calendar-week {
+  grid-template-rows:
+    calc(24px * var(--ui-text-scale))
+    repeat(var(--calendar-tracks, 1), calc(34px * var(--ui-text-scale)))
+    minmax(0, 1fr);
+}
+
+.calendar-board.is-week-view .calendar-week {
+  grid-template-rows:
+    0
+    repeat(var(--calendar-tracks, 1), calc(34px * var(--ui-text-scale)))
+    minmax(0, 1fr);
+}
+
+.calendar-week .calendar-day-head {
+  height: calc(16px * var(--ui-text-scale));
+  min-height: calc(16px * var(--ui-text-scale));
+}
+
+.calendar-week .calendar-task {
+  height: calc(32px * var(--ui-text-scale));
+  min-height: calc(32px * var(--ui-text-scale));
+}
+
+.calendar-week .calendar-task-title {
+  font-size: calc(11px * var(--ui-text-scale));
+}
+
+.calendar-board.is-week-view .calendar-week .calendar-task-title {
+  font-size: calc(11px * var(--ui-text-scale));
+}
+
+.calendar-week .calendar-task-project {
+  font-size: calc(9px * var(--ui-text-scale));
+}
+
+.calendar-day-number {
+  font-size: calc(10.5px * var(--ui-text-scale));
+}
+
+.calendar-weekday {
+  font-size: calc(9px * var(--ui-text-scale));
+}
+
+.calendar-task.is-inbox-task .calendar-task-title {
+  font-size: calc(11px * var(--ui-text-scale));
+}
+
+.calendar-task.is-inbox-task .calendar-task-project {
+  font-size: calc(9px * var(--ui-text-scale));
+}
+
+.task-title {
+  font-size: calc(13px * var(--ui-text-scale));
+}
+
+.task-description {
+  font-size: calc(11.5px * var(--ui-text-scale));
+}
+
+.task-date,
+.task-scheduled {
+  font-size: calc(10px * var(--ui-text-scale));
+}
+
+.column-title {
+  font-size: calc(10.5px * var(--ui-text-scale));
+}
+
+.column-count {
+  font-size: calc(9.5px * var(--ui-text-scale));
+}

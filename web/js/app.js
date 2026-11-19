@@ -89,9 +89,13 @@ const elements = {
   syncVersionCard: document.getElementById("sync-version-card"),
   syncVersionNumber: document.getElementById("sync-version-number"),
   syncVersionMeta: document.getElementById("sync-version-meta"),
+  syncVersionDate: document.getElementById("sync-version-date"),
   syncVersionDot: document.getElementById("sync-version-dot"),
   quickSyncPull: document.getElementById("quick-sync-pull"),
   quickSyncPush: document.getElementById("quick-sync-push"),
+  textScaleDown: document.getElementById("text-scale-down"),
+  textScaleUp: document.getElementById("text-scale-up"),
+  textScaleValue: document.getElementById("text-scale-value"),
 };
 
 let board = null;
@@ -105,10 +109,22 @@ let quickSyncBusy = false;
 let quickSyncRemoteRequest = 0;
 
 const CHAT_WIDTH_KEY = "tasker-chat-width";
+const TEXT_SCALE_KEY = "tasker-text-scale";
+const TEXT_SCALE_MIN = 0.8;
+const TEXT_SCALE_MAX = 1.4;
+const TEXT_SCALE_STEP = 0.1;
 const DEFAULT_CHAT_WIDTH = 388;
 const MIN_CHAT_WIDTH = 300;
 let chatWidth = DEFAULT_CHAT_WIDTH;
 let resizingChat = false;
+let textScale = 1;
+const syncDateFormatter = new Intl.DateTimeFormat("ru-RU", {
+  day: "2-digit",
+  month: "2-digit",
+  year: "numeric",
+  hour: "2-digit",
+  minute: "2-digit",
+});
 
 /* ------------------------------------------------------------------ */
 /* проекты и состояние                                                */
@@ -984,6 +1000,58 @@ async function deleteMessage(id) {
 /* ------------------------------------------------------------------ */
 /* информация о базе                                                 */
 /* ------------------------------------------------------------------ */
+function normalizeTextScale(value) {
+  const number = Number(value);
+  if (!Number.isFinite(number)) return 1;
+  const clamped = Math.min(TEXT_SCALE_MAX, Math.max(TEXT_SCALE_MIN, number));
+  return Math.round(clamped / TEXT_SCALE_STEP) * TEXT_SCALE_STEP;
+}
+
+function applyTextScale(value, { persist = false } = {}) {
+  textScale = normalizeTextScale(value);
+  document.documentElement.style.setProperty(
+    "--ui-text-scale",
+    textScale.toFixed(2)
+  );
+  if (elements.textScaleValue) {
+    elements.textScaleValue.textContent = `${Math.round(textScale * 100)}%`;
+  }
+  if (elements.textScaleDown) {
+    elements.textScaleDown.disabled = textScale <= TEXT_SCALE_MIN + 0.001;
+    elements.textScaleUp.disabled = textScale >= TEXT_SCALE_MAX - 0.001;
+  }
+  if (persist) {
+    try {
+      localStorage.setItem(TEXT_SCALE_KEY, textScale.toFixed(2));
+    } catch (error) {
+      /* ignore */
+    }
+  }
+}
+
+function initTextScale() {
+  let stored = null;
+  try {
+    stored = localStorage.getItem(TEXT_SCALE_KEY);
+  } catch (error) {
+    /* ignore */
+  }
+  applyTextScale(stored ?? 1);
+  elements.textScaleDown.addEventListener("click", () => {
+    applyTextScale(textScale - TEXT_SCALE_STEP, { persist: true });
+  });
+  elements.textScaleUp.addEventListener("click", () => {
+    applyTextScale(textScale + TEXT_SCALE_STEP, { persist: true });
+  });
+}
+
+function formatSyncDate(value) {
+  const date = value ? new Date(value) : null;
+  return date && !Number.isNaN(date.getTime())
+    ? syncDateFormatter.format(date)
+    : "—";
+}
+
 function syncProviderInfo(sync = state.info?.sync) {
   const mode = sync?.mode || "folder";
   if (mode === "drive" && sync?.drive?.connected) {
@@ -1007,24 +1075,38 @@ function renderQuickSync() {
   const version = remote?.version ?? last?.version ?? null;
   const localWrite = state.info?.db?.last_write_at;
   const hasLocalChanges = Boolean(
-    last.at && localWrite && Date.parse(localWrite) > Date.parse(last.at)
+    last.at &&
+      localWrite &&
+      Math.floor(Date.parse(localWrite) / 1000) > Math.floor(Date.parse(last.at) / 1000)
+  );
+  const remoteHash = remote?.sha256 || "";
+  const lastHash = last?.sha256 || "";
+  const synced = Boolean(
+    provider.configured &&
+      remote &&
+      last &&
+      remoteHash &&
+      lastHash &&
+      remoteHash === lastHash &&
+      !hasLocalChanges
   );
 
   elements.quickSyncPush.disabled = !provider.configured || quickSyncBusy;
   elements.quickSyncPull.disabled = !provider.configured || quickSyncBusy;
-  elements.syncVersionDot.classList.toggle(
-    "is-online",
-    provider.configured && Boolean(version) && !hasLocalChanges
-  );
-  elements.syncVersionDot.classList.toggle(
-    "is-warning",
-    provider.configured && (hasLocalChanges || !version)
-  );
+  elements.syncVersionDot.classList.toggle("is-online", synced);
+  elements.syncVersionDot.classList.remove("is-warning");
   elements.syncVersionMeta.classList.toggle("is-warning", hasLocalChanges);
+  elements.syncVersionDate.classList.toggle(
+    "is-warning",
+    provider.configured && !synced
+  );
 
   if (!provider.configured) {
     elements.syncVersionNumber.textContent = "—";
     elements.syncVersionMeta.textContent = "Синхронизация не настроена";
+    elements.syncVersionDate.textContent = "На Диске: —";
+    elements.syncVersionDot.title = "Синхронизация не настроена";
+    elements.syncVersionDot.setAttribute("aria-label", "Синхронизация не настроена");
     elements.syncVersionCard.title = "Открыть настройки синхронизации";
     return;
   }
@@ -1032,18 +1114,30 @@ function renderQuickSync() {
   elements.syncVersionNumber.textContent = version ? `v${version}` : "—";
   const device = remote?.device || last.device || "";
   const place = `${provider.label}${device ? ` · ${device}` : ""}`;
-  if (hasLocalChanges) {
-    elements.syncVersionMeta.textContent = `${place} · есть изменения`;
-    elements.syncVersionCard.title = "Есть локальные изменения — отправьте их на Диск";
-  } else if (version) {
-    elements.syncVersionMeta.textContent = place;
-    elements.syncVersionCard.title = remote?.updated_at
-      ? `Версия на Диске: ${formatFullDate(remote.updated_at)}`
-      : "Открыть настройки синхронизации";
+  elements.syncVersionMeta.textContent = version
+    ? `${place}${hasLocalChanges ? " · есть изменения" : ""}`
+    : "На Диске пока нет версии";
+
+  if (remote?.updated_at) {
+    elements.syncVersionDate.textContent = `На Диске: ${formatSyncDate(
+      remote.updated_at
+    )}${synced ? " · совпадает" : hasLocalChanges ? " · есть изменения" : " · отличается"}`;
+  } else if (last.at) {
+    elements.syncVersionDate.textContent = `Последняя синхронизация: ${formatSyncDate(
+      last.at
+    )}`;
   } else {
-    elements.syncVersionMeta.textContent = "На Диске пока нет версии";
-    elements.syncVersionCard.title = "Открыть настройки синхронизации";
+    elements.syncVersionDate.textContent = "На Диске: —";
   }
+
+  const stateText = synced
+    ? "Данные на Диске и локальные совпадают"
+    : hasLocalChanges
+      ? "Есть локальные изменения — отправьте их на Диск"
+      : "Данные на Диске отличаются от локальных";
+  elements.syncVersionCard.title = stateText;
+  elements.syncVersionDot.title = stateText;
+  elements.syncVersionDot.setAttribute("aria-label", stateText);
 }
 
 async function refreshQuickSync({ refreshRemote = false } = {}) {
@@ -2294,6 +2388,7 @@ function showPendingFlash() {
 
 async function init() {
   bindEvents();
+  initTextScale();
   startBrowserLifecycle();
   wasMobile = isMobileView();
 

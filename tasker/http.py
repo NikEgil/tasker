@@ -36,7 +36,7 @@ from .db import (
 from .filedialog import choose_database_path, choose_directory
 from .lifecycle import BrowserLifecycle
 
-VERSION = "1.11.0"
+VERSION = "1.12.0"
 
 MAX_JSON_BODY = 2 * 1024 * 1024
 MAX_UPLOAD_BODY = 120 * 1024 * 1024
