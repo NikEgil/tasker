@@ -263,6 +263,7 @@ def send(db: Database, token: str, device_name: str) -> dict[str, Any]:
             "size": len(content),
             "schema": SCHEMA_VERSION,
             "attachments": len(local_files),
+            "attachments_size": sum(path.stat().st_size for path in local_files.values()),
         }
         client.upload(
             MANIFEST_PATH,

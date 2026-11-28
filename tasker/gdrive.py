@@ -386,6 +386,7 @@ def send(
             "size": snapshot.stat().st_size,
             "schema": SCHEMA_VERSION,
             "attachments": len(local_files),
+            "attachments_size": sum(path.stat().st_size for path in local_files.values()),
             "folder_id": folder_id,
             "files_id": files_id,
         }

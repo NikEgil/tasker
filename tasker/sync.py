@@ -129,6 +129,7 @@ def send(
             "size": staged_db.stat().st_size,
             "schema": SCHEMA_VERSION,
             "attachments": sum(1 for _ in staged_files.rglob("*") if _.is_file()),
+            "attachments_size": sum(path.stat().st_size for path in staged_files.rglob("*") if path.is_file()),
         }
         previous.mkdir(parents=True, exist_ok=True)
         if old_db.exists():

@@ -37,7 +37,7 @@ echo [2/3] Устанавливаю PyInstaller...
 if errorlevel 1 goto error
 
 echo [3/3] Собираю Tasker.exe...
-"%VENV%\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name Tasker --icon "%ROOT%\assets\tasker.ico" --version-file "%ROOT%\assets\version_info.txt" --add-data "%ROOT%\web;web" --distpath "%ROOT%" --workpath "%WORK%" --specpath "%SPEC%" "%ROOT%\server.py"
+"%VENV%\Scripts\python.exe" -m PyInstaller --noconfirm --clean --onefile --windowed --name Tasker --icon "%ROOT%\assets\tasker.ico" --version-file "%ROOT%\assets\version_info.txt" --add-data "%ROOT%\web;web" --add-data "%ROOT%\shared;shared" --distpath "%ROOT%" --workpath "%WORK%" --specpath "%SPEC%" "%ROOT%\server.py"
 if errorlevel 1 goto error
 if not exist "%ROOT%\Tasker.exe" goto error
 

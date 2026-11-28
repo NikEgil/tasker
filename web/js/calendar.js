@@ -176,6 +176,7 @@ export function createCalendar({ root, callbacks, preferences = {} }) {
   let unscheduled = [];
   let draggingId = null;
   let draggingMode = null;
+  let draggingOffsetDays = 0;
   let dropZone = null;
 
   function setInboxCollapsed(collapsed, { persist = true } = {}) {
@@ -535,6 +536,7 @@ export function createCalendar({ root, callbacks, preferences = {} }) {
     clearDropTargets();
     draggingId = null;
     draggingMode = null;
+    draggingOffsetDays = 0;
   }
 
   function dropTarget(event) {
@@ -552,6 +554,27 @@ export function createCalendar({ root, callbacks, preferences = {} }) {
       return { type: "day", date, element: day || week };
     }
     return null;
+  }
+
+  function grabOffsetDays(taskId, event) {
+    const element = event.target.closest("[data-calendar-task]") ||
+      root.querySelector(`[data-calendar-task="${taskId}"]`);
+    const week = element?.closest(".calendar-week");
+    const task = scheduled.find((item) => item.id === taskId) ||
+      unscheduled.find((item) => item.id === taskId);
+    if (!week || !task?.scheduled_date) return 0;
+    const count = Number(week.dataset.dayCount) || 7;
+    const rect = week.getBoundingClientRect();
+    if (!rect.width) return 0;
+    const pointerIndex = Math.floor(
+      Math.max(0, Math.min(0.999, (event.clientX - rect.left) / rect.width)) * count
+    );
+    const weekStart = dateFromKey(week.dataset.weekStart);
+    const start = dateFromKey(task.scheduled_date);
+    if (!weekStart || !start) return 0;
+    const startIndex = Math.round((start - weekStart) / 86400000);
+    const offset = pointerIndex - startIndex;
+    return Math.max(0, Math.min(taskDurationDays(task) - 1, offset));
   }
 
   root.addEventListener("dragstart", (event) => {
@@ -585,6 +608,7 @@ export function createCalendar({ root, callbacks, preferences = {} }) {
     }
     draggingId = task.dataset.calendarTask;
     draggingMode = "move";
+    draggingOffsetDays = grabOffsetDays(draggingId, event);
     task.classList.add("is-dragging");
     root.classList.add("is-dragging");
     event.dataTransfer.effectAllowed = "move";
@@ -646,7 +670,10 @@ export function createCalendar({ root, callbacks, preferences = {} }) {
       return;
     }
     event.preventDefault();
-    const date = target.type === "day" ? target.date : null;
+    let date = target.type === "day" ? target.date : null;
+    if (mode === "move" && date && draggingOffsetDays > 0) {
+      date = addDaysKey(date, -draggingOffsetDays);
+    }
     cleanupDrag();
     if (mode === "resize") {
       if (date) callbacks.onResize?.(taskId, date);

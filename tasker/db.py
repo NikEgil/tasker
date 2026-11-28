@@ -60,65 +60,17 @@ IMAGE_MIME_TYPES = {
 
 UNSET = object()
 
-_SCHEMA = """
-CREATE TABLE IF NOT EXISTS meta (
-    key   TEXT PRIMARY KEY,
-    value TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS projects (
-    id         TEXT PRIMARY KEY,
-    name       TEXT NOT NULL,
-    color      TEXT NOT NULL,
-    position   INTEGER NOT NULL DEFAULT 0,
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS tasks (
-    id          TEXT PRIMARY KEY,
-    project_id  TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    title       TEXT NOT NULL,
-    description TEXT NOT NULL DEFAULT '',
-    status      TEXT NOT NULL DEFAULT 'urgent'
-                CHECK (status IN ('urgent', 'later', 'done')),
-    position    INTEGER NOT NULL DEFAULT 0,
-    created_at  TEXT NOT NULL,
-    updated_at  TEXT NOT NULL,
-    done_at     TEXT,
-    scheduled_date TEXT,
-    scheduled_end_date TEXT,
-    calendar_order INTEGER
-);
-
-CREATE TABLE IF NOT EXISTS messages (
-    id         TEXT PRIMARY KEY,
-    project_id TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    body       TEXT NOT NULL DEFAULT '',
-    created_at TEXT NOT NULL,
-    updated_at TEXT NOT NULL
-);
-
-CREATE TABLE IF NOT EXISTS attachments (
-    id           TEXT PRIMARY KEY,
-    message_id   TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
-    project_id   TEXT NOT NULL REFERENCES projects(id) ON DELETE CASCADE,
-    filename     TEXT NOT NULL,
-    mime         TEXT NOT NULL,
-    size         INTEGER NOT NULL,
-    storage_path TEXT NOT NULL,
-    created_at   TEXT NOT NULL
-);
-
-CREATE INDEX IF NOT EXISTS idx_tasks_project_status
-    ON tasks(project_id, status, position);
-CREATE INDEX IF NOT EXISTS idx_messages_project_created
-    ON messages(project_id, created_at);
-CREATE INDEX IF NOT EXISTS idx_attachments_message
-    ON attachments(message_id);
-CREATE INDEX IF NOT EXISTS idx_attachments_project
-    ON attachments(project_id);
-"""
+SCHEMA_PATH = Path(__file__).resolve().parent.parent / "shared" / "schema_v5.sql"
+_SCHEMA = SCHEMA_PATH.read_text(encoding="utf-8")
+_SCHEMA_STATEMENTS = tuple(
+    statement.strip() for statement in _SCHEMA.split(";") if statement.strip()
+)
+_SCHEMA_TABLES = tuple(
+    statement for statement in _SCHEMA_STATEMENTS if "CREATE TABLE" in statement
+)
+_SCHEMA_INDEXES = tuple(
+    statement for statement in _SCHEMA_STATEMENTS if "CREATE INDEX" in statement
+)
 
 
 class DatabaseError(Exception):
@@ -319,10 +271,20 @@ class Database:
 
     @staticmethod
     def _init_schema(conn: sqlite3.Connection, files_dir: Path) -> None:
-        conn.executescript(_SCHEMA)
+        # Сначала таблицы, затем мягкая миграция старых колонок, и только
+        # потом индексы: старые базы ещё не знают scheduled_end_date.
+        for statement in _SCHEMA_TABLES:
+            conn.execute(statement)
         conn.execute("BEGIN IMMEDIATE")
         try:
             # Мягкая миграция: старые базы получают новые поля без перезаписи.
+            project_columns = {
+                row["name"] for row in conn.execute("PRAGMA table_info(projects)")
+            }
+            if "archived" not in project_columns:
+                conn.execute(
+                    "ALTER TABLE projects ADD COLUMN archived INTEGER NOT NULL DEFAULT 0"
+                )
             columns = {row["name"] for row in conn.execute("PRAGMA table_info(tasks)")}
             if "scheduled_date" not in columns:
                 conn.execute("ALTER TABLE tasks ADD COLUMN scheduled_date TEXT")
@@ -345,17 +307,8 @@ class Database:
                     "UPDATE tasks SET calendar_order = ? WHERE id = ?",
                     (order, row["id"]),
                 )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_tasks_scheduled ON tasks(scheduled_date)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_tasks_scheduled_end "
-                "ON tasks(scheduled_end_date)"
-            )
-            conn.execute(
-                "CREATE INDEX IF NOT EXISTS idx_tasks_calendar_order "
-                "ON tasks(calendar_order)"
-            )
+            for statement in _SCHEMA_INDEXES:
+                conn.execute(statement)
             Database._migrate_attachments(conn, files_dir)
             conn.execute(
                 "INSERT INTO meta(key, value) VALUES ('schema_version', ?) "

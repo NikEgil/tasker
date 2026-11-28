@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<TextView xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_segment_bar_6"
+    android:layout_width="0dp"
+    android:layout_height="16dp"
+    android:layout_weight="6"
+    android:layout_marginEnd="1dp"
+    android:ellipsize="end"
+    android:gravity="center_vertical"
+    android:maxLines="1"
+    android:paddingStart="3dp"
+    android:paddingEnd="3dp"
+    android:textColor="@android:color/white"
+    android:textSize="8sp" />
