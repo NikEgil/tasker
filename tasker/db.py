@@ -1040,6 +1040,51 @@ class Database:
                 continue
         return result
 
+    def attachment_records(self) -> list[dict[str, Any]]:
+        """Метаданные вложений для облачной/SFTP раскладки по проектам."""
+        with self.read() as conn:
+            rows = conn.execute(
+                """
+                SELECT a.storage_path, a.filename, a.created_at, a.size,
+                       COALESCE(p.name, 'Без проекта') AS project_name
+                FROM attachments a
+                LEFT JOIN projects p ON p.id = a.project_id
+                ORDER BY a.id
+                """
+            ).fetchall()
+        return [
+            {
+                "storage_path": str(row["storage_path"]),
+                "filename": str(row["filename"]),
+                "created_at": str(row["created_at"]),
+                "size": int(row["size"]),
+                "project_name": str(row["project_name"]),
+            }
+            for row in rows
+        ]
+
+    def attachment_files_by_name(self) -> dict[str, Path]:
+        """Файлы вложений по имени для плоского облачного хранилища.
+
+        Облачные провайдеры хранят вложения одним уровнем имён. Если два
+        вложения имеют одинаковое имя файла, синхронизация не должна молча
+        терять одно из них — лучше остановиться с понятной ошибкой.
+        """
+        result: dict[str, Path] = {}
+        duplicates: set[str] = set()
+        for path in self.attachment_files():
+            if path.name in result:
+                duplicates.add(path.name)
+            else:
+                result[path.name] = path
+        if duplicates:
+            names = ", ".join(sorted(duplicates)[:3])
+            raise ValidationError(
+                "В базе есть вложения с одинаковыми именами файлов: "
+                f"{names}. Переименуйте их перед синхронизацией."
+            )
+        return result
+
     def copy_attachment_files(self, destination: Path) -> int:
         """Скопировать файлы вложений в указанную папку, сохраняя пути."""
         destination.mkdir(parents=True, exist_ok=True)
@@ -1346,6 +1391,10 @@ class Database:
             self.backup_dir.mkdir(parents=True, exist_ok=True)
             stamp = datetime.now().strftime("%Y-%m-%d_%H-%M-%S")
             backup_db = self.backup_dir / f"sync-before-{stamp}.db"
+            suffix = 2
+            while backup_db.exists():
+                backup_db = self.backup_dir / f"sync-before-{stamp}-{suffix}.db"
+                suffix += 1
             self.backup_to(backup_db)
 
             old_files = None

@@ -175,9 +175,7 @@ private fun MonthWeekRow(
             val project = projectsById[item.task.projectId]
             val color = project?.color ?: MaterialTheme.colorScheme.primary
             val span = item.endIndex - item.startIndex + 1
-            val taskEnd = item.task.endDate ?: item.task.startDate
-            val showGrip = taskEnd != null &&
-                !taskEnd.isBefore(week.first()) && !taskEnd.isAfter(week.last())
+            val showGrip = false
             MonthWideBar(
                 task = item.task,
                 color = color,

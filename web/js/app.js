@@ -93,6 +93,9 @@ const elements = {
   syncVersionDot: document.getElementById("sync-version-dot"),
   quickSyncPull: document.getElementById("quick-sync-pull"),
   quickSyncPush: document.getElementById("quick-sync-push"),
+  sidebarSyncProgress: document.getElementById("sidebar-sync-progress"),
+  sidebarSyncProgressFill: document.getElementById("sidebar-sync-progress-fill"),
+  sidebarSyncProgressText: document.getElementById("sidebar-sync-progress-text"),
   textScaleDown: document.getElementById("text-scale-down"),
   textScaleUp: document.getElementById("text-scale-up"),
   textScaleValue: document.getElementById("text-scale-value"),
@@ -225,7 +228,14 @@ function applyCalendarPreferences(preferences = {}) {
     show_completed: preferences.show_completed !== false,
     sort_projects_by_tasks: preferences.sort_projects_by_tasks === true,
     show_weekends: preferences.show_weekends !== false,
+    calendar_title_lines: preferences.calendar_title_lines === 2 ? 2 : 1,
+    calendar_adaptive: preferences.calendar_adaptive === true,
   };
+  const view = document.getElementById("calendar-view");
+  if (view) {
+    view.style.setProperty("--calendar-title-lines", String(state.preferences.calendar_title_lines));
+    view.classList.toggle("adaptive-grid", state.preferences.calendar_adaptive);
+  }
   if (calendar) calendar.setPreferences(state.preferences);
   renderSidebar();
 }
@@ -1060,6 +1070,9 @@ function syncProviderInfo(sync = state.info?.sync) {
   if (mode === "yandex" && sync?.yandex?.connected) {
     return { configured: true, label: "Яндекс Диск", remote: sync.remote || null };
   }
+  if (mode === "sftp" && sync?.sftp?.configured) {
+    return { configured: true, label: "SFTP", remote: sync.remote || null };
+  }
   if (mode === "folder" && sync?.folder) {
     return { configured: true, label: "Папка Google Диска", remote: sync.remote || null };
   }
@@ -1165,6 +1178,46 @@ function setQuickSyncBusy(value) {
   renderQuickSync();
 }
 
+let quickSyncProgressTimer = null;
+
+function renderQuickSyncProgress(p) {
+  const box = elements.sidebarSyncProgress;
+  if (!box) return;
+  if (!p || !p.running) {
+    box.hidden = true;
+    return;
+  }
+  box.hidden = false;
+  const ratio = p.total > 0
+    ? Math.min(1, (p.done + (p.bytes_total > 0 ? p.bytes_done / p.bytes_total : 0)) / p.total)
+    : 0;
+  elements.sidebarSyncProgressFill.style.width = `${Math.round(ratio * 100)}%`;
+  elements.sidebarSyncProgressText.textContent = `${p.stage || "Синхронизация"}` +
+    `${p.total > 0 ? ` · ${p.done}/${p.total}` : ""}` +
+    `${p.bytes_total > 0 ? ` · ${formatSize(p.bytes_done)} из ${formatSize(p.bytes_total)}` : ""}`;
+}
+
+function stopQuickSyncProgress() {
+  if (quickSyncProgressTimer) {
+    window.clearInterval(quickSyncProgressTimer);
+    quickSyncProgressTimer = null;
+  }
+}
+
+function startQuickSyncProgress() {
+  stopQuickSyncProgress();
+  renderQuickSyncProgress({ running: true, stage: "Подготовка", done: 0, total: 0, bytes_done: 0, bytes_total: 0 });
+  quickSyncProgressTimer = window.setInterval(async () => {
+    try {
+      const p = await api.syncProgress();
+      renderQuickSyncProgress(p);
+      if (!p.running) stopQuickSyncProgress();
+    } catch (error) {
+      /* продолжаем */
+    }
+  }, 500);
+}
+
 async function quickSyncSend() {
   if (quickSyncBusy) return;
   const sync = state.info?.sync;
@@ -1182,6 +1235,7 @@ async function quickSyncSend() {
   });
   if (!confirmed) return;
   setQuickSyncBusy(true);
+  startQuickSyncProgress();
   try {
     const result = await api.syncSend();
     state.info = { ...state.info, sync: result.sync || state.info.sync };
@@ -1191,6 +1245,7 @@ async function quickSyncSend() {
   } catch (error) {
     toast(error?.message || "Не удалось отправить данные", "error");
   } finally {
+    stopQuickSyncProgress();
     setQuickSyncBusy(false);
   }
 }
@@ -1215,12 +1270,14 @@ async function quickSyncReceive() {
   });
   if (!confirmed) return;
   setQuickSyncBusy(true);
+  startQuickSyncProgress();
   try {
     await api.syncReceive();
     toast("Данные скачаны — перезагружаю Tasker", "success");
     window.setTimeout(() => window.location.reload(), 500);
   } catch (error) {
     toast(error?.message || "Не удалось скачать данные", "error");
+    stopQuickSyncProgress();
     setQuickSyncBusy(false);
   }
 }
@@ -1260,8 +1317,11 @@ function openSettingsModal() {
       const lastSync = sync.last_sync || {};
       const drive = sync.drive || {};
       const yandex = sync.yandex || {};
+      const sftp = sync.sftp || {};
       const syncMode =
-        sync.mode === "drive" || sync.mode === "yandex" ? sync.mode : "folder";
+        sync.mode === "drive" || sync.mode === "yandex" || sync.mode === "sftp"
+          ? sync.mode
+          : "folder";
       const remoteText = syncMode === "drive"
         ? drive.connected
           ? "Google Drive API подключён"
@@ -1270,7 +1330,13 @@ function openSettingsModal() {
           ? yandex.connected
             ? "Яндекс Диск подключён"
             : "Яндекс Диск не подключён"
-          : remote
+          : syncMode === "sftp"
+            ? sftp.configured
+              ? sftp.fingerprint
+                ? `SFTP подключён · ${esc(sftp.fingerprint)}`
+                : "SFTP настроен (отпечаток не проверен)"
+              : "SFTP не настроен"
+            : remote
             ? `На Диске: версия ${remote.version ?? "—"} · ${esc(remote.device || "—")} · ${
                 remote.updated_at ? esc(formatFullDate(remote.updated_at)) : "—"
               }`
@@ -1321,6 +1387,21 @@ function openSettingsModal() {
               <span>Суббота и воскресенье в месяце и неделе. Если выключить, останутся только рабочие дни.</span>
             </span>
           </label>
+          <label class="field settings-sync-field">
+            <span class="field-label">Строк в названии задачи</span>
+            <select class="input" id="setting-title-lines">
+              <option value="1" ${state.preferences.calendar_title_lines === 1 ? "selected" : ""}>1 строка</option>
+              <option value="2" ${state.preferences.calendar_title_lines === 2 ? "selected" : ""}>2 строки</option>
+            </select>
+          </label>
+          <label class="settings-check">
+            <input type="checkbox" id="setting-calendar-adaptive"
+                   ${state.preferences.calendar_adaptive ? "checked" : ""}>
+            <span class="settings-check-copy">
+              <strong>Адаптивная высота сетки</strong>
+              <span>Строки недели растягиваются под доступную высоту окна, как на телефоне.</span>
+            </span>
+          </label>
           <p class="db-meta settings-hint">Настройки применяются сразу и сохраняются.</p>
         </div>
         <div class="settings-projects-section">
@@ -1336,15 +1417,8 @@ function openSettingsModal() {
         </div>
         <div class="settings-sync-section">
           <div class="db-section-label">Синхронизация</div>
-          <p class="settings-sync-hint">Можно использовать папку на компьютере, Google Drive API или Яндекс Диск. Обмен выполняется только по кнопкам.</p>
-          <label class="field settings-sync-field">
-            <span class="field-label">Способ синхронизации</span>
-            <select class="input" id="sync-mode">
-              <option value="folder" ${syncMode === "folder" ? "selected" : ""}>Папка Google Диска (Drive для компьютера)</option>
-              <option value="drive" ${syncMode === "drive" ? "selected" : ""}>Google Drive API (без приложения)</option>
-              <option value="yandex" ${syncMode === "yandex" ? "selected" : ""}>Яндекс Диск (токен)</option>
-            </select>
-          </label>
+          <p class="settings-sync-hint">Синхронизация выполняется через ваш SFTP-сервер (SSH). Обмен — только по кнопкам.</p>
+          <input type="hidden" id="sync-mode" value="sftp">
           <div id="sync-folder-fields" ${syncMode === "folder" ? "" : "hidden"}>
             <label class="field settings-sync-field">
               <span class="field-label">Папка синхронизации</span>
@@ -1387,6 +1461,33 @@ function openSettingsModal() {
             </div>
             <p class="db-meta">Файлы хранятся в папке приложения на Яндекс Диске; доступ к остальному Диску не нужен.</p>
           </div>
+          <div id="sync-sftp-fields" ${syncMode === "sftp" ? "" : "hidden"}>
+            <p class="settings-sync-hint">SFTP поверх SSH. При проверке показывается и закрепляется отпечаток ключа сервера (SHA-256).</p>
+            <label class="field settings-sync-field">
+              <span class="field-label">Хост</span>
+              <input class="input" id="sftp-host" type="text" spellcheck="false" value="${esc(sftp.host || "")}" placeholder="example.com">
+            </label>
+            <label class="field settings-sync-field">
+              <span class="field-label">Порт</span>
+              <input class="input" id="sftp-port" type="text" inputmode="numeric" spellcheck="false" value="${sftp.port || 22}">
+            </label>
+            <label class="field settings-sync-field">
+              <span class="field-label">Пользователь</span>
+              <input class="input" id="sftp-user" type="text" spellcheck="false" value="${esc(sftp.user || "")}" placeholder="username">
+            </label>
+            <label class="field settings-sync-field">
+              <span class="field-label">Пароль</span>
+              <input class="input" id="sftp-password" type="password" spellcheck="false" placeholder="${sftp.password_set ? "Сохранён — оставьте пустым" : "Пароль"}">
+            </label>
+            <label class="field settings-sync-field">
+              <span class="field-label">Папка на сервере</span>
+              <input class="input" id="sftp-root" type="text" spellcheck="false" value="${esc(sftp.root || "tasker")}">
+            </label>
+            <div class="yandex-auth-row">
+              <span class="yandex-auth-status" id="sftp-status">${sftp.configured ? (sftp.fingerprint ? `Подключён · ${esc(sftp.fingerprint)}` : "SFTP настроен") : "SFTP не настроен"}</span>
+              <button type="button" class="btn btn-primary btn-sm" data-act="sftp-test">Проверить</button>
+            </div>
+          </div>
           <label class="field settings-sync-field">
             <span class="field-label">Имя этого устройства</span>
             <input class="input" id="sync-device" type="text" maxlength="80"
@@ -1399,11 +1500,20 @@ function openSettingsModal() {
               <span id="sync-remote-last">${lastText}</span>
             </div>
           </div>
-          <div class="sync-actions">
-            <button type="button" class="btn btn-quiet" data-act="sync-receive">${icon("download")}<span>Скачать с Диска</span></button>
-            <button type="button" class="btn btn-primary" data-act="sync-send">${icon("database")}<span>Отправить на Диск</span></button>
+          <div class="sync-progress" id="sync-progress" hidden>
+            <div class="sync-progress-track">
+              <div class="sync-progress-fill" id="sync-progress-fill"></div>
+            </div>
+            <div class="sync-progress-row">
+              <span class="sync-progress-stage" id="sync-progress-stage"></span>
+              <span class="sync-progress-count" id="sync-progress-count"></span>
+            </div>
           </div>
-          <p class="db-meta">Сейчас синхронизируются текстовая база и папка файлов. Версия на Диске и автор показаны выше.</p>
+          <div class="sync-actions">
+            <button type="button" class="btn btn-quiet" data-act="sync-receive">${icon("download")}<span>Скачать с сервера</span></button>
+            <button type="button" class="btn btn-primary" data-act="sync-send">${icon("database")}<span>Отправить на сервер</span></button>
+          </div>
+          <p class="db-meta">Синхронизируются база и вложения. Выше показаны версии на сервере и на этом компьютере.</p>
         </div>
         <div class="db-section">
           <div class="db-section-label">Текущая база</div>
@@ -1467,6 +1577,8 @@ function openSettingsModal() {
           const showCompleted = overlay.querySelector("#setting-show-completed");
           const showWeekends = overlay.querySelector("#setting-show-weekends");
           const sortProjects = overlay.querySelector("#setting-sort-projects");
+          const titleLines = overlay.querySelector("#setting-title-lines");
+          const calendarAdaptive = overlay.querySelector("#setting-calendar-adaptive");
           let busy = false;
           let savingPreferences = false;
 
@@ -1478,11 +1590,13 @@ function openSettingsModal() {
               show_completed: showCompleted.checked,
               sort_projects_by_tasks: sortProjects.checked,
               show_weekends: showWeekends.checked,
+              calendar_title_lines: titleLines.value === "2" ? 2 : 1,
+              calendar_adaptive: calendarAdaptive.checked,
             };
-            const checkboxes = [showProject, showCompleted, showWeekends, sortProjects];
+            const controls = [showProject, showCompleted, showWeekends, sortProjects, titleLines, calendarAdaptive];
             savingPreferences = true;
-            checkboxes.forEach((checkbox) => {
-              checkbox.disabled = true;
+            controls.forEach((control) => {
+              control.disabled = true;
             });
             applyCalendarPreferences(next);
             try {
@@ -1494,17 +1608,21 @@ function openSettingsModal() {
               showCompleted.checked = state.preferences.show_completed;
               showWeekends.checked = state.preferences.show_weekends;
               sortProjects.checked = state.preferences.sort_projects_by_tasks;
+              titleLines.value = state.preferences.calendar_title_lines === 2 ? "2" : "1";
+              calendarAdaptive.checked = state.preferences.calendar_adaptive;
             } catch (error) {
               applyCalendarPreferences(previous);
               showProject.checked = previous.show_project_name;
               showCompleted.checked = previous.show_completed;
               showWeekends.checked = previous.show_weekends;
               sortProjects.checked = previous.sort_projects_by_tasks;
+              titleLines.value = previous.calendar_title_lines === 2 ? "2" : "1";
+              calendarAdaptive.checked = previous.calendar_adaptive;
               toast(error?.message || "Не удалось сохранить настройки", "error");
             } finally {
               savingPreferences = false;
-              checkboxes.forEach((checkbox) => {
-                checkbox.disabled = false;
+              controls.forEach((control) => {
+                control.disabled = false;
               });
             }
           };
@@ -1513,6 +1631,8 @@ function openSettingsModal() {
           showCompleted.addEventListener("change", savePreferences);
           showWeekends.addEventListener("change", savePreferences);
           sortProjects.addEventListener("change", savePreferences);
+          titleLines.addEventListener("change", savePreferences);
+          calendarAdaptive.addEventListener("change", savePreferences);
 
           const syncModeInput = overlay.querySelector("#sync-mode");
           const syncFolderInput = overlay.querySelector("#sync-folder");
@@ -1522,6 +1642,10 @@ function openSettingsModal() {
           const syncDeviceInput = overlay.querySelector("#sync-device");
           const syncRemoteTitle = overlay.querySelector("#sync-remote-title");
           const syncRemoteLast = overlay.querySelector("#sync-remote-last");
+          const syncProgressBox = overlay.querySelector("#sync-progress");
+          const syncProgressFill = overlay.querySelector("#sync-progress-fill");
+          const syncProgressStage = overlay.querySelector("#sync-progress-stage");
+          const syncProgressCount = overlay.querySelector("#sync-progress-count");
           const syncBrowseButton = overlay.querySelector('[data-act="sync-browse"]');
           const syncSendButton = overlay.querySelector('[data-act="sync-send"]');
           const syncReceiveButton = overlay.querySelector('[data-act="sync-receive"]');
@@ -1534,17 +1658,66 @@ function openSettingsModal() {
           const yandexStatus = overlay.querySelector("#yandex-status");
           const yandexConnectButton = overlay.querySelector('[data-act="yandex-connect"]');
           const yandexDisconnectButton = overlay.querySelector('[data-act="yandex-disconnect"]');
+          const syncSftpFields = overlay.querySelector("#sync-sftp-fields");
+          const sftpHost = overlay.querySelector("#sftp-host");
+          const sftpPort = overlay.querySelector("#sftp-port");
+          const sftpUser = overlay.querySelector("#sftp-user");
+          const sftpPassword = overlay.querySelector("#sftp-password");
+          const sftpRoot = overlay.querySelector("#sftp-root");
+          const sftpStatus = overlay.querySelector("#sftp-status");
+          const sftpTestButton = overlay.querySelector('[data-act="sftp-test"]');
           let syncBusy = false;
           let drivePollTimer = null;
+          let syncProgressTimer = null;
+
+          const renderSyncProgress = (p) => {
+            if (!p || !p.running) {
+              syncProgressBox.hidden = true;
+              return;
+            }
+            syncProgressBox.hidden = false;
+            const ratio = p.total > 0
+              ? Math.min(1, (p.done + (p.bytes_total > 0 ? p.bytes_done / p.bytes_total : 0)) / p.total)
+              : 0;
+            syncProgressFill.style.width = `${Math.round(ratio * 100)}%`;
+            syncProgressStage.textContent = p.stage || "Синхронизация";
+            syncProgressCount.textContent = p.total > 0
+              ? `${p.done}/${p.total}${p.bytes_total > 0 ? ` · ${formatSize(p.bytes_done)} из ${formatSize(p.bytes_total)}` : ""}`
+              : "";
+          };
+
+          const stopSyncProgress = () => {
+            if (syncProgressTimer) {
+              window.clearInterval(syncProgressTimer);
+              syncProgressTimer = null;
+            }
+          };
+
+          const startSyncProgress = () => {
+            stopSyncProgress();
+            renderSyncProgress({ running: true, stage: "Подготовка", done: 0, total: 0, bytes_done: 0, bytes_total: 0 });
+            syncProgressTimer = window.setInterval(async () => {
+              try {
+                const p = await api.syncProgress();
+                renderSyncProgress(p);
+                if (!p.running) stopSyncProgress();
+              } catch (error) {
+                /* продолжаем */
+              }
+            }, 500);
+          };
 
           const applySyncMode = () => {
             const mode =
-              syncModeInput.value === "drive" || syncModeInput.value === "yandex"
+              syncModeInput.value === "drive" ||
+              syncModeInput.value === "yandex" ||
+              syncModeInput.value === "sftp"
                 ? syncModeInput.value
                 : "folder";
             syncFolderFields.hidden = mode !== "folder";
             syncDriveFields.hidden = mode !== "drive";
             syncYandexFields.hidden = mode !== "yandex";
+            syncSftpFields.hidden = mode !== "sftp";
           };
 
           const applySyncState = (sync = {}) => {
@@ -1555,31 +1728,48 @@ function openSettingsModal() {
             const isYandex = sync.mode === "yandex";
             const drive = sync.drive || {};
             const yandex = sync.yandex || {};
-            syncRemoteTitle.textContent = isDrive
-              ? drive.connected
-                ? "Google Drive API подключён"
-                : "Google Drive API не подключён"
-              : isYandex
-                ? yandex.connected
-                  ? "Яндекс Диск подключён"
-                  : "Яндекс Диск не подключён"
-                : remote
-                  ? `На Диске: версия ${remote.version ?? "—"} · ${remote.device || "—"} · ${
-                      remote.updated_at ? formatFullDate(remote.updated_at) : "—"
-                    }`
-                  : sync.folder
-                    ? "В выбранной папке пока нет данных Tasker"
-                    : "Папка Google Диска не выбрана";
-            syncRemoteLast.textContent = last.version
-              ? `Последняя синхронизация: версия ${last.version} · ${last.device || "—"} · ${
-                  last.at ? formatFullDate(last.at) : "—"
+            const sftp = sync.sftp || {};
+            const isSftp = sync.mode === "sftp";
+            const localWrite = state.info?.db?.last_write_at || state.info?.db?.modified_at;
+            const hasChanges = Boolean(
+              last.at && localWrite && Date.parse(localWrite) > Date.parse(last.at)
+            );
+            const serverText = remote
+              ? `На сервере: v${remote.version ?? "—"} · ${remote.device || "—"} · ${
+                  remote.updated_at ? formatFullDate(remote.updated_at) : "—"
                 }`
-              : "Синхронизация ещё не выполнялась";
+              : "На сервере: версии нет";
+            let statusText = "";
+            if (!remote && last.version == null) {
+              statusText = "Синхронизация ещё не выполнялась";
+            } else if (hasChanges) {
+              statusText = "Есть неотправленные изменения";
+            } else if (remote && last.version === remote.version) {
+              statusText = "Версии совпадают";
+            } else if (remote && last.version < remote.version) {
+              statusText = "На сервере новее";
+            } else if (remote && last.version > remote.version) {
+              statusText = "Локально новее";
+            }
+            const localText = last.version != null
+              ? `Локально: v${last.version} · ${last.device || "—"}`
+              : "Локально: ещё не синхронизировалось";
+            syncRemoteTitle.textContent = serverText;
+            syncRemoteLast.textContent = statusText
+              ? `${localText} · ${statusText}`
+              : localText;
             if (driveStatus) {
               driveStatus.textContent = drive.connected
                 ? "Google Диск подключён"
                 : "Google Диск не подключён";
               driveDisconnectButton.hidden = !drive.connected;
+            }
+            if (sftpStatus) {
+              sftpStatus.textContent = sftp.configured
+                ? sftp.fingerprint
+                  ? `Подключён · ${sftp.fingerprint}`
+                  : "SFTP настроен"
+                : "SFTP не настроен";
             }
             if (yandexStatus) {
               yandexStatus.textContent = yandex.connected
@@ -1598,7 +1788,9 @@ function openSettingsModal() {
 
           const persistSyncSettings = async () => {
             const mode =
-              syncModeInput.value === "drive" || syncModeInput.value === "yandex"
+              syncModeInput.value === "drive" ||
+              syncModeInput.value === "yandex" ||
+              syncModeInput.value === "sftp"
                 ? syncModeInput.value
                 : "folder";
             const folder = syncFolderInput.value.trim();
@@ -1608,7 +1800,21 @@ function openSettingsModal() {
               syncFolderInput.focus();
               return null;
             }
-            const result = await api.saveSyncSettings(folder, deviceName, mode);
+            let sftpSettings = {};
+            if (mode === "sftp") {
+              sftpSettings = {
+                sftp_host: sftpHost.value.trim(),
+                sftp_port: sftpPort.value.trim(),
+                sftp_user: sftpUser.value.trim(),
+                sftp_password: sftpPassword.value,
+                sftp_root: sftpRoot.value.trim(),
+              };
+              if (!sftpSettings.sftp_host || !sftpSettings.sftp_user) {
+                toast("Укажите хост и пользователя SFTP", "error");
+                return null;
+              }
+            }
+            const result = await api.saveSyncSettings(folder, deviceName, mode, sftpSettings);
             applySyncState(result.sync || {});
             syncDeviceInput.value = state.info.sync?.device_name || deviceName;
             if (mode === "drive") {
@@ -1648,6 +1854,14 @@ function openSettingsModal() {
             yandexToken.disabled = value;
             yandexConnectButton.disabled = value;
             yandexDisconnectButton.disabled = value;
+            if (sftpHost) {
+              sftpHost.disabled = value;
+              sftpPort.disabled = value;
+              sftpUser.disabled = value;
+              sftpPassword.disabled = value;
+              sftpRoot.disabled = value;
+              sftpTestButton.disabled = value;
+            }
           };
 
           syncBrowseButton.addEventListener("click", async () => {
@@ -1766,6 +1980,41 @@ function openSettingsModal() {
             }
           });
 
+          sftpTestButton.addEventListener("click", async () => {
+            if (syncBusy) return;
+            setSyncBusy(true);
+            try {
+              const settings = {
+                sftp_host: sftpHost.value.trim(),
+                sftp_port: sftpPort.value.trim(),
+                sftp_user: sftpUser.value.trim(),
+                sftp_password: sftpPassword.value,
+                sftp_root: sftpRoot.value.trim(),
+              };
+              if (!settings.sftp_host || !settings.sftp_user || !settings.sftp_password) {
+                toast("Укажите хост, пользователя и пароль SFTP", "error");
+                return;
+              }
+              await api.saveSyncSettings(
+                syncFolderInput.value.trim(),
+                syncDeviceInput.value.trim(),
+                "sftp",
+                settings
+              );
+              const result = await api.sftpTest(settings);
+              toast(`SFTP подключён · ${result.fingerprint}`, "success");
+              sftpStatus.textContent = `Подключён · ${result.fingerprint}`;
+              sftpPassword.value = "";
+              sftpPassword.placeholder = "Сохранён — оставьте пустым";
+              const status = await api.syncStatus();
+              applySyncState(status);
+            } catch (error) {
+              toast(error?.message || "Не удалось подключиться по SFTP", "error");
+            } finally {
+              setSyncBusy(false);
+            }
+          });
+
           syncSendButton.addEventListener("click", async () => {
             if (syncBusy) return;
             try {
@@ -1785,11 +2034,13 @@ function openSettingsModal() {
                   ? "Яндекс Диск"
                   : sync.mode === "drive"
                     ? "Google Диск"
-                    : "папку Google Диска";
+                    : sync.mode === "sftp"
+                      ? "SFTP-сервер"
+                      : "папку Google Диска";
               const confirmed = await confirmDialog({
-                title: "Отправить данные на Диск?",
+                title: "Отправить данные на сервер?",
                 message: remote
-                  ? `На Диске уже есть версия ${remote.version ?? "—"} (${remote.device || "—"}). Она будет заменена новой версией.`
+                  ? `На сервере уже есть версия ${remote.version ?? "—"} (${remote.device || "—"}). Она будет заменена новой версией.`
                   : `Текстовая база и папка файлов будут отправлены на ${targetName}.`,
                 confirmLabel: "Отправить",
                 danger: false,
@@ -1797,14 +2048,16 @@ function openSettingsModal() {
               if (!confirmed) return;
               setSyncBusy(true);
               syncSendButton.querySelector("span").textContent = "Отправляю…";
+              startSyncProgress();
               const result = await api.syncSend();
               applySyncState(result.sync || {});
-              toast("Данные отправлены на Диск", "success");
+              toast("Данные отправлены на сервер", "success");
             } catch (error) {
               toast(error?.message || "Не удалось отправить данные", "error");
             } finally {
+              stopSyncProgress();
               setSyncBusy(false);
-              syncSendButton.querySelector("span").textContent = "Отправить на Диск";
+              syncSendButton.querySelector("span").textContent = "Отправить на сервер";
             }
           });
 
@@ -1827,14 +2080,15 @@ function openSettingsModal() {
               }
               const version = sync.remote?.version ?? sync.last_sync?.version ?? "—";
               const confirmed = await confirmDialog({
-                title: "Скачать данные с Диска?",
-                message: `Локальная база и папка файлов будут заменены версией ${version} с Диска. Перед заменой будет создана резервная копия.`,
+                title: "Скачать данные с сервера?",
+                message: `Локальная база и папка файлов будут заменены версией ${version} с сервера. Перед заменой будет создана резервная копия.`,
                 confirmLabel: "Скачать",
                 danger: true,
               });
               if (!confirmed) return;
               setSyncBusy(true);
               syncReceiveButton.querySelector("span").textContent = "Скачиваю…";
+              startSyncProgress();
               await api.syncReceive();
               toast("Данные скачаны — перезагружаю Tasker", "success");
               close();
@@ -1842,8 +2096,9 @@ function openSettingsModal() {
             } catch (error) {
               toast(error?.message || "Не удалось скачать данные", "error");
             } finally {
+              stopSyncProgress();
               setSyncBusy(false);
-              syncReceiveButton.querySelector("span").textContent = "Скачать с Диска";
+              syncReceiveButton.querySelector("span").textContent = "Скачать с сервера";
             }
           });
 

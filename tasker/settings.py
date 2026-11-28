@@ -13,15 +13,20 @@ DEFAULT_CALENDAR = {
     "show_completed": True,
     "sort_projects_by_tasks": False,
     "show_weekends": True,
+    "calendar_title_lines": 1,
+    "calendar_adaptive": False,
 }
 
 
-def normalize_calendar(value: Any) -> dict[str, bool]:
+def normalize_calendar(value: Any) -> dict[str, Any]:
     source = value if isinstance(value, dict) else {}
     result = {}
     for key, default in DEFAULT_CALENDAR.items():
         candidate = source.get(key)
-        result[key] = candidate if isinstance(candidate, bool) else default
+        if key == "calendar_title_lines":
+            result[key] = candidate if isinstance(candidate, int) and candidate in (1, 2) else default
+        else:
+            result[key] = candidate if isinstance(candidate, bool) else default
     return result
 
 

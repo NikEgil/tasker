@@ -10,7 +10,6 @@ import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.Orientation
-import androidx.compose.foundation.gestures.detectDragGesturesAfterLongPress
 import androidx.compose.foundation.gestures.draggable
 import androidx.compose.foundation.gestures.rememberDraggableState
 import androidx.compose.foundation.horizontalScroll
@@ -60,7 +59,6 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
@@ -908,9 +906,7 @@ private fun WeekGrid(
             val span = item.endIndex - item.startIndex + 1
             val color = project?.color ?: MaterialTheme.colorScheme.primary
             val dragging = draggingTaskId == item.task.id
-            val taskEnd = item.task.endDate ?: item.task.startDate
-            val showGrip = taskEnd != null &&
-                !taskEnd.isBefore(days.first()) && !taskEnd.isAfter(days.last())
+            val showGrip = false
             Surface(
                 onClick = { onTaskClick(item.task) },
                 shadowElevation = if (dragging) 5.dp else 0.dp,
@@ -1065,45 +1061,12 @@ private fun ReorderableTaskCard(
     onToggleDone: () -> Unit,
     onReorder: (Int) -> Unit,
 ) {
-    var dragY by remember { mutableFloatStateOf(0f) }
-    var dragging by remember { mutableStateOf(false) }
-    val density = LocalDensity.current
-    val offsetY = with(density) { dragY.toDp() }
-    val rowHeight = with(density) { 84.dp.toPx() }
-
-    Box(
-        modifier = Modifier
-            .offset(y = if (dragging) offsetY else 0.dp)
-            .zIndex(if (dragging) 2f else 0f),
-    ) {
-        TaskCard(
-            task = task,
-            project = project,
-            onClick = onClick,
-            onToggleDone = onToggleDone,
-        )
-        DragGrip(
-            modifier = Modifier
-                .align(Alignment.TopEnd)
-                .padding(top = 8.dp, end = 8.dp)
-                .size(24.dp)
-                .dragHandle(
-                    onDragStart = {
-                        dragging = true
-                        dragY = 0f
-                    },
-                    onDrag = { delta ->
-                        dragY += delta.y
-                    },
-                    onDragEnd = {
-                        val rows = (dragY / rowHeight).roundToInt()
-                        dragging = false
-                        dragY = 0f
-                        if (rows != 0) onReorder(rows)
-                    },
-                ),
-        )
-    }
+    TaskCard(
+        task = task,
+        project = project,
+        onClick = onClick,
+        onToggleDone = onToggleDone,
+    )
 }
 
 @Composable

@@ -2,9 +2,12 @@ __pycache__/
 *.py[cod]
 *.db
 data/
+!android/app/src/main/java/com/negil/tasker/data/
 build/
 dist/
 *.spec
 .pytest_cache/
 .DS_Store
 Thumbs.db
+.idea/
+*.log

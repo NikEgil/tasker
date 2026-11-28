@@ -49,7 +49,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
-import com.negil.tasker.data.CloudSyncManager
+import com.negil.tasker.data.SftpSync
 import com.negil.tasker.widget.WidgetOpenRequests
 import com.negil.tasker.widget.WidgetRefresh
 import com.negil.tasker.data.TaskerRepository
@@ -84,7 +84,13 @@ private enum class RootTab(val label: String) {
 fun TaskerApp() {
     val context = LocalContext.current
     val repository = remember(context) { TaskerRepository(context) }
-    val cloudSync = remember(context, repository) { CloudSyncManager(context, repository) }
+    val sftpSync = remember(context, repository) {
+        SftpSync(
+            context,
+            repository,
+            context.getSharedPreferences("tasker_cloud", Context.MODE_PRIVATE),
+        )
+    }
     val uiPreferences = remember(context) {
         context.getSharedPreferences("tasker_ui", Context.MODE_PRIVATE)
     }
@@ -474,6 +480,7 @@ fun TaskerApp() {
                             importStatus = importStatus,
                             repository = repository,
                             onCloudDataChanged = {
+                                repository.refresh()
                                 reloadProjects()
                                 reloadTasks()
                                 notes = emptyList()
@@ -543,7 +550,7 @@ fun TaskerApp() {
                         refreshNotes(notesProject.id)
                     },
                     onDownloadAttachment = { attachment ->
-                        cloudSync.downloadAttachment(attachment.storagePath)
+                        sftpSync.downloadAttachment(attachment.storagePath)
                     },
                 )
             }

@@ -16,7 +16,6 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
@@ -62,10 +61,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalContext
-import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -113,21 +110,14 @@ fun ProjectNotesSheet(
                 error = "Не удалось прочитать файл"
                 continue
             }
-            if (draft.bytes.size > 40 * 1024 * 1024) {
-                error = "Файл «${draft.filename}» больше 40 МБ"
-                continue
-            }
             drafts += draft
         }
         val combined = pending + drafts
-        when {
-            combined.size > 12 -> error = "Можно прикрепить не больше 12 файлов"
-            combined.sumOf { it.bytes.size.toLong() } > 96L * 1024 * 1024 ->
-                error = "Суммарный размер файлов больше 96 МБ"
-            else -> {
-                pending = combined
-                error = null
-            }
+        if (combined.size > 12) {
+            error = "Можно прикрепить не больше 12 файлов"
+        } else {
+            pending = combined
+            error = null
         }
     }
 
@@ -298,36 +288,41 @@ fun ProjectNotesSheet(
                     .padding(horizontal = 12.dp, vertical = 6.dp),
                 verticalAlignment = Alignment.Bottom,
             ) {
-                IconButton(
-                    onClick = {
-                        photosLauncher.launch(
-                            PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    IconButton(
+                        onClick = {
+                            photosLauncher.launch(
+                                PickVisualMediaRequest(
+                                    ActivityResultContracts.PickVisualMedia.ImageAndVideo,
+                                )
+                            )
+                        },
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.InsertPhoto,
+                            contentDescription = "Добавить фото или видео",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
                         )
-                    },
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.InsertPhoto,
-                        contentDescription = "Добавить фото",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                IconButton(
-                    onClick = { filesLauncher.launch(arrayOf("*/*")) },
-                    modifier = Modifier.size(42.dp),
-                ) {
-                    Icon(
-                        Icons.Outlined.AttachFile,
-                        contentDescription = "Добавить файл",
-                        tint = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+                    }
+                    IconButton(
+                        onClick = { filesLauncher.launch(arrayOf("*/*")) },
+                        modifier = Modifier.size(42.dp),
+                    ) {
+                        Icon(
+                            Icons.Outlined.AttachFile,
+                            contentDescription = "Добавить файл",
+                            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
                 }
                 OutlinedTextField(
                     value = body,
                     onValueChange = { if (it.length <= 20_000) body = it },
                     modifier = Modifier.weight(1f),
                     label = { Text("Заметка") },
-                    maxLines = 4,
+                    minLines = 3,
+                    maxLines = 8,
                     shape = MaterialTheme.shapes.small,
                     keyboardOptions = KeyboardOptions(imeAction = ImeAction.Send),
                     keyboardActions = KeyboardActions(
@@ -650,15 +645,25 @@ private fun MissingAttachment(
 
 private fun readAttachment(resolver: ContentResolver, uri: Uri): AttachmentDraft {
     var name = "file"
-    resolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null)?.use { cursor ->
+    var size = 0L
+    resolver.query(
+        uri,
+        arrayOf(OpenableColumns.DISPLAY_NAME, OpenableColumns.SIZE),
+        null,
+        null,
+        null,
+    )?.use { cursor ->
         if (cursor.moveToFirst()) {
             name = cursor.getString(0) ?: name
+            size = if (cursor.getColumnIndex(OpenableColumns.SIZE) >= 0 && !cursor.isNull(1)) {
+                cursor.getLong(1)
+            } else {
+                0L
+            }
         }
     }
     val mime = resolver.getType(uri) ?: "application/octet-stream"
-    val bytes = resolver.openInputStream(uri)?.use { it.readBytes() }
-        ?: error("Не удалось прочитать файл")
-    return AttachmentDraft(name, mime, bytes)
+    return AttachmentDraft(name, mime, size, uri.toString())
 }
 
 private fun formatSize(bytes: Long): String = when {

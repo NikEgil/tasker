@@ -359,27 +359,20 @@ def main() -> None:
         status, data = call(
             "POST",
             "/api/sync/folder",
-            {"folder": "", "device_name": "Test PC", "mode": "yandex"},
+            {"folder": "", "device_name": "Test PC", "mode": "sftp"},
         )
         check(
-            status == 200 and data["sync"]["mode"] == "yandex",
-            "режим Яндекс Диска сохраняется",
+            status == 200 and data["sync"]["mode"] == "sftp",
+            "режим SFTP сохраняется",
         )
         check(
-            "yandex" in data["sync"] and data["sync"]["yandex"]["connected"] is False,
-            "статус Яндекс Диска отдаётся без токена",
+            "sftp" in data["sync"] and data["sync"]["sftp"]["configured"] is False,
+            "статус SFTP отдаётся без настроек",
         )
         status, data = call("GET", "/api/sync/status?refresh=1")
         check(
-            status == 200 and data["mode"] == "yandex" and data.get("remote") is None,
-            "быстрый статус Яндекс Диска не требует токена",
-        )
-        status, _ = call("POST", "/api/yandex/disconnect", {})
-        check(status == 200, "Яндекс Диск отключается")
-        call(
-            "POST",
-            "/api/sync/folder",
-            {"folder": "", "device_name": "Test PC", "mode": "folder"},
+            status == 200 and data["mode"] == "sftp" and data.get("remote") is None,
+            "быстрый статус SFTP без настроек",
         )
 
         print("\n[3] Заметки и вложения")

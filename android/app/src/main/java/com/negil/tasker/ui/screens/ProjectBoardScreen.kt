@@ -12,7 +12,6 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -46,20 +45,16 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.font.FontWeight
-import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
-import com.negil.tasker.ui.components.ProjectPalette
 import com.negil.tasker.ui.components.ScreenHeader
 import com.negil.tasker.ui.components.StatusDot
 import com.negil.tasker.ui.components.DragGrip
 import com.negil.tasker.ui.components.TaskCard
 import com.negil.tasker.ui.components.dragHandle
-import com.negil.tasker.ui.components.statusColor
 import com.negil.tasker.ui.model.Project
 import com.negil.tasker.ui.model.Task
 import com.negil.tasker.ui.model.TaskStatus
-import kotlin.math.roundToInt
 @Composable
 fun ProjectBoardScreen(
     project: Project,

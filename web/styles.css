@@ -3311,6 +3311,44 @@ legend.field-label {
   line-height: 1.45;
 }
 
+.sync-progress {
+  margin-top: 12px;
+  padding: 10px 11px;
+  border: 1px solid var(--border);
+  border-radius: 9px;
+  background: var(--surface-2);
+}
+
+.sync-progress-track {
+  height: 6px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-3, rgba(127, 127, 127, 0.16));
+}
+
+.sync-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.sync-progress-row {
+  display: flex;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 6px;
+  color: var(--muted);
+  font-size: 9.5px;
+  line-height: 1.45;
+}
+
+.sync-progress-stage {
+  color: var(--text);
+  font-weight: 600;
+}
+
 .sync-actions {
   display: flex;
   flex-wrap: wrap;
@@ -4354,7 +4392,7 @@ legend.field-label {
   display: grid;
   flex: 1 0 auto;
   grid-template-columns: repeat(7, minmax(0, 1fr));
-  grid-template-rows: 24px repeat(var(--calendar-tracks, 0), 30px) minmax(0, 1fr);
+  grid-template-rows: 24px repeat(var(--calendar-tracks, 0), 46px) minmax(0, 1fr);
   min-height: 110px;
 }
 
@@ -4365,7 +4403,21 @@ legend.field-label {
 .calendar-board.is-week-view .calendar-week {
   flex: 1 1 0;
   min-height: 0;
-  grid-template-rows: 0 repeat(var(--calendar-tracks, 0), 30px) minmax(0, 1fr);
+  grid-template-rows: 0 repeat(var(--calendar-tracks, 0), 46px) minmax(0, 1fr);
+}
+
+.calendar-view.adaptive-grid .calendar-week {
+  grid-template-rows: 24px repeat(var(--calendar-tracks, 0), minmax(34px, 1fr)) minmax(0, 1fr);
+}
+
+.calendar-view.adaptive-grid .calendar-board.is-week-view .calendar-week {
+  grid-template-rows: 0 repeat(var(--calendar-tracks, 0), minmax(34px, 1fr)) minmax(0, 1fr);
+}
+
+.calendar-view.adaptive-grid .calendar-week .calendar-task {
+  align-self: stretch;
+  height: auto;
+  min-height: 34px;
 }
 
 .calendar-day {
@@ -4398,8 +4450,8 @@ legend.field-label {
 
 .calendar-week .calendar-task {
   align-self: center;
-  height: 28px;
-  min-height: 28px;
+  height: 44px;
+  min-height: 44px;
   margin: 1px 3px;
   padding: 3px 6px;
   gap: 4px;
@@ -4425,13 +4477,13 @@ legend.field-label {
 }
 
 .calendar-week .calendar-task-title {
-  display: block;
+  display: -webkit-box;
   overflow: hidden;
   font-size: 9.5px;
   line-height: 1.2;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-  -webkit-line-clamp: 1;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: var(--calendar-title-lines, 1);
 }
 
 .calendar-week .calendar-task-project {
@@ -4441,7 +4493,8 @@ legend.field-label {
 
 .calendar-week .calendar-task-copy {
   gap: 0;
-  padding-right: 46px;
+  padding-right: 0;
+  padding-bottom: 12px;
 }
 
 .calendar-week .calendar-task-grip {
@@ -4490,8 +4543,9 @@ legend.field-label {
 
 .calendar-week .calendar-task-order {
   position: absolute;
-  top: 2px;
-  right: 2px;
+  top: auto;
+  bottom: 1px;
+  right: 16px;
   z-index: 4;
   display: flex;
   gap: 1px;
@@ -4638,6 +4692,37 @@ legend.field-label {
   display: flex;
   gap: 4px;
   margin-top: 5px;
+}
+
+.sidebar-sync-progress {
+  margin-top: 6px;
+  padding: 5px 6px;
+  border: 1px solid var(--border);
+  border-radius: 7px;
+  background: var(--surface-2);
+}
+
+.sidebar-sync-progress-track {
+  height: 4px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--surface-3, rgba(127, 127, 127, 0.16));
+}
+
+.sidebar-sync-progress-fill {
+  height: 100%;
+  width: 0;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.2s ease;
+}
+
+.sidebar-sync-progress-text {
+  display: block;
+  margin-top: 4px;
+  color: var(--muted);
+  font-size: 8.5px;
+  line-height: 1.35;
 }
 
 .quick-sync-btn {

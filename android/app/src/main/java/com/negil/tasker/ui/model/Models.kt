@@ -60,7 +60,8 @@ data class Note(
 data class AttachmentDraft(
     val filename: String,
     val mime: String,
-    val bytes: ByteArray,
+    val size: Long,
+    val uri: String,
 )
 
 data class TaskDraft(

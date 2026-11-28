@@ -135,10 +135,16 @@ export const api = {
     }),
   syncStatus: (refresh = false) =>
     request(`/api/sync/status${refresh ? "?refresh=1" : ""}`),
-  saveSyncSettings: (folder, deviceName, mode = "folder") =>
+  syncProgress: () => request("/api/sync/progress"),
+  saveSyncSettings: (folder, deviceName, mode = "folder", sftp = {}) =>
     request("/api/sync/folder", {
       method: "POST",
-      body: { folder, device_name: deviceName, mode },
+      body: { folder, device_name: deviceName, mode, ...sftp },
+    }),
+  sftpTest: (settings = {}) =>
+    request("/api/sync/sftp/test", {
+      method: "POST",
+      body: settings,
     }),
   browseSyncFolder: () =>
     request("/api/sync/browse", { method: "POST", body: {} }),

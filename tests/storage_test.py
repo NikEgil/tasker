@@ -113,6 +113,8 @@ def main() -> int:
                 "show_completed": True,
                 "sort_projects_by_tasks": False,
                 "show_weekends": True,
+                "calendar_title_lines": 1,
+                "calendar_adaptive": False,
             },
             "настройки календаря по умолчанию включены",
         )
@@ -143,6 +145,8 @@ def main() -> int:
                 "show_completed": False,
                 "sort_projects_by_tasks": True,
                 "show_weekends": False,
+                "calendar_title_lines": 1,
+                "calendar_adaptive": False,
             },
             "ответ содержит новые настройки",
         )
@@ -154,6 +158,8 @@ def main() -> int:
                 "show_completed": False,
                 "sort_projects_by_tasks": True,
                 "show_weekends": False,
+                "calendar_title_lines": 1,
+                "calendar_adaptive": False,
             },
             "настройки календаря записаны в settings.json",
         )
@@ -177,6 +183,8 @@ def main() -> int:
                 "show_completed": False,
                 "sort_projects_by_tasks": True,
                 "show_weekends": False,
+                "calendar_title_lines": 1,
+                "calendar_adaptive": False,
             },
             "настройки календаря сохраняются при смене базы",
         )
@@ -229,6 +237,8 @@ def main() -> int:
                 "show_completed": False,
                 "sort_projects_by_tasks": True,
                 "show_weekends": False,
+                "calendar_title_lines": 1,
+                "calendar_adaptive": False,
             },
             "после перезапуска восстанавливаются настройки календаря",
         )

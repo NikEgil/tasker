@@ -13,8 +13,8 @@ android {
         applicationId = "com.negil.tasker"
         minSdk = 34
         targetSdk = 37
-        versionCode = 15
-        versionName = "1.4.4"
+        versionCode = 36
+        versionName = "1.9.4"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }
@@ -60,6 +60,7 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.coil.compose)
+    implementation("com.github.mwiede:jsch:0.2.24")
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 
