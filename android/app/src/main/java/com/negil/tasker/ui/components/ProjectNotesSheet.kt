@@ -50,6 +50,7 @@ import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -58,6 +59,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -72,6 +74,7 @@ import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import coil.compose.AsyncImage
+import com.negil.tasker.data.BatchDownloadResult
 import com.negil.tasker.data.TaskerRepository
 import com.negil.tasker.ui.model.Attachment
 import com.negil.tasker.ui.model.AttachmentDraft
@@ -90,6 +93,7 @@ fun ProjectNotesSheet(
     onUpdate: (Note, String) -> Unit,
     onDelete: (Note) -> Unit,
     onDownloadAttachment: suspend (Attachment) -> File,
+    onDownloadAttachments: suspend (List<String>, (Int, Int) -> Unit) -> BatchDownloadResult,
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
@@ -102,6 +106,10 @@ fun ProjectNotesSheet(
     var deletingNote by remember { mutableStateOf<Note?>(null) }
     var downloadingId by remember { mutableStateOf<String?>(null) }
     var downloadedIds by remember { mutableStateOf<Set<String>>(emptySet()) }
+    var bulkDownloading by remember { mutableStateOf(false) }
+    var bulkTotal by remember { mutableIntStateOf(0) }
+    var bulkDone by remember { mutableIntStateOf(0) }
+    var notice by remember { mutableStateOf<String?>(null) }
     var chooserAttachment by remember { mutableStateOf<Attachment?>(null) }
 
     fun addUris(uris: List<Uri>) {
@@ -175,6 +183,47 @@ fun ProjectNotesSheet(
         }
     }
 
+    fun downloadAll() {
+        if (bulkDownloading) return
+        val targets = notes.flatMap { it.attachments }
+            .filter { it.id !in downloadedIds }
+            .filter { TaskerRepository.safeAttachment(filesDir, it.storagePath)?.isFile != true }
+        if (targets.isEmpty()) {
+            notice = "Все вложения уже скачаны"
+            return
+        }
+        scope.launch {
+            bulkDownloading = true
+            bulkDone = 0
+            bulkTotal = targets.size
+            error = null
+            notice = null
+            runCatching {
+                onDownloadAttachments(targets.map { it.storagePath }) { done, _ ->
+                    bulkDone = done
+                }
+            }.onSuccess { result ->
+                downloadedIds = downloadedIds +
+                    targets.filter { it.storagePath in result.downloaded }.map { it.id }
+                if (result.failed.isNotEmpty()) {
+                    error = "Не удалось скачать ${result.failed.size} из ${targets.size} вложений"
+                } else {
+                    notice = "Скачано вложений: ${result.downloaded.size}"
+                }
+            }.onFailure {
+                error = "Не удалось скачать вложения: ${it.message ?: "ошибка"}"
+            }
+            bulkDownloading = false
+        }
+    }
+
+    val missingCount = notes.sumOf { note ->
+        note.attachments.count { attachment ->
+            attachment.id !in downloadedIds &&
+                TaskerRepository.safeAttachment(filesDir, attachment.storagePath)?.isFile != true
+        }
+    }
+
     Surface(
         modifier = Modifier.fillMaxSize(),
         color = MaterialTheme.colorScheme.background,
@@ -200,8 +249,41 @@ fun ProjectNotesSheet(
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                     )
                 }
+                IconButton(
+                    onClick = ::downloadAll,
+                    enabled = !bulkDownloading && missingCount > 0,
+                ) {
+                    Icon(
+                        Icons.Outlined.Download,
+                        contentDescription = "Скачать все вложения",
+                        tint = if (missingCount > 0) {
+                            MaterialTheme.colorScheme.primary
+                        } else {
+                            MaterialTheme.colorScheme.outline
+                        },
+                    )
+                }
                 IconButton(onClick = onDismiss) {
                     Icon(Icons.Outlined.Close, contentDescription = "Закрыть")
+                }
+            }
+            if (bulkDownloading) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(horizontal = 20.dp, vertical = 4.dp),
+                ) {
+                    LinearProgressIndicator(
+                        progress = {
+                            if (bulkTotal > 0) bulkDone.toFloat() / bulkTotal else 0f
+                        },
+                        modifier = Modifier.fillMaxWidth(),
+                    )
+                    Text(
+                        "Скачивание $bulkDone из $bulkTotal…",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
                 }
             }
 
@@ -241,6 +323,14 @@ fun ProjectNotesSheet(
                     error.orEmpty(),
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.error,
+                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
+                )
+            }
+            notice?.let {
+                Text(
+                    it,
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.primary,
                     modifier = Modifier.padding(horizontal = 16.dp, vertical = 4.dp),
                 )
             }

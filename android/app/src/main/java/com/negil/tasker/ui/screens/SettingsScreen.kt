@@ -170,7 +170,7 @@ fun SettingsScreen(
                             Text("Tasker для Android", style = MaterialTheme.typography.titleSmall)
                             Spacer(Modifier.height(4.dp))
                             Text(
-                                "Версия 1.9.8 · Compose",
+                                "Версия 1.9.9 · Compose",
                                 style = MaterialTheme.typography.bodySmall,
                                 color = MaterialTheme.colorScheme.onSurfaceVariant,
                             )

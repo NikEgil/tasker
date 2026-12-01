@@ -590,6 +590,9 @@ fun TaskerApp() {
                     onDownloadAttachment = { attachment ->
                         sftpSync.downloadAttachment(attachment.storagePath)
                     },
+                    onDownloadAttachments = { relatives, progress ->
+                        sftpSync.downloadMany(relatives, progress)
+                    },
                 )
             }
         }

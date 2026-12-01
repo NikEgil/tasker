@@ -11,7 +11,7 @@
 | Платформа | Версия | Сборка |
 |---|---|---|
 | Windows | 1.16.7 | [Tasker.exe](Tasker.exe) |
-| Android | 1.9.8 | [Tasker.apk](Tasker.apk) |
+| Android | 1.9.9 | [Tasker.apk](Tasker.apk) |
 
 ## Возможности
 

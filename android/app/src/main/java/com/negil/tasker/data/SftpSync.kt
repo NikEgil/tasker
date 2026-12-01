@@ -14,6 +14,11 @@ import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
+data class BatchDownloadResult(
+    val downloaded: List<String>,
+    val failed: List<String>,
+)
+
 class SftpSync(
     context: Context,
     private val repository: TaskerRepository,
@@ -78,6 +83,51 @@ class SftpSync(
         }
     }
 
+    suspend fun downloadMany(
+        relatives: List<String>,
+        onProgress: (Int, Int) -> Unit = { _, _ -> },
+    ): BatchDownloadResult = withContext(Dispatchers.IO) {
+        if (relatives.isEmpty()) return@withContext BatchDownloadResult(emptyList(), emptyList())
+        val base = root().ifBlank { "tasker" }
+        val downloaded = mutableListOf<String>()
+        val failed = mutableListOf<String>()
+        withClient { client, _, _ ->
+            val manifest = lastManifest ?: readManifest(client, "$base/sync-meta.json")
+            var done = 0
+            for (relative in relatives) {
+                val target = TaskerRepository.safeAttachment(repository.filesDir, relative)
+                if (target == null) {
+                    failed += relative
+                    done++
+                    onProgress(done, relatives.size)
+                    continue
+                }
+                if (!target.isFile) {
+                    val remotePath = manifest?.files
+                        ?.firstOrNull { it.storagePath == relative }
+                        ?.remotePath
+                        ?: File(relative).name
+                    val full = "$base/tasker_files/$remotePath"
+                    if (!exists(client, full)) {
+                        failed += relative
+                    } else {
+                        runCatching {
+                            target.parentFile?.mkdirs()
+                            client.get(full, FileOutputStream(target), progressMonitor { })
+                        }.onSuccess {
+                            downloaded += relative
+                        }.onFailure {
+                            failed += relative
+                        }
+                    }
+                }
+                done++
+                onProgress(done, relatives.size)
+            }
+        }
+        BatchDownloadResult(downloaded, failed)
+    }
+
     suspend fun remoteVersion(): Int? = withContext(Dispatchers.IO) {
         if (!isConfigured()) return@withContext null
         runCatching {
@@ -92,11 +142,12 @@ class SftpSync(
             ?: throw CloudException("Некорректный путь вложения")
         if (target.isFile) return@withContext target
         val base = root().ifBlank { "tasker" }
-        val remotePath = lastManifest?.files
-            ?.firstOrNull { it.storagePath == relative }
-            ?.remotePath
-            ?: File(relative).name
         withClient { client, _, _ ->
+            val manifest = lastManifest ?: readManifest(client, "$base/sync-meta.json")
+            val remotePath = manifest?.files
+                ?.firstOrNull { it.storagePath == relative }
+                ?.remotePath
+                ?: File(relative).name
             val full = "$base/tasker_files/$remotePath"
             if (!exists(client, full)) {
                 throw CloudException("На SFTP-сервере нет файла $remotePath")
