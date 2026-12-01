@@ -6,6 +6,7 @@ import base64
 import hashlib
 import json
 import os
+import shutil
 import tempfile
 from pathlib import Path
 from typing import Any, Callable
@@ -278,6 +279,9 @@ def receive(
 
             files_root.mkdir(parents=True, exist_ok=True)
             done = 1
+            # Файлы, которые уже есть локально и совпадают по размеру, копируем
+            # в staging без повторного скачивания.
+            to_download: list[dict[str, Any]] = []
             for entry in files:
                 storage = str(entry.get("storage_path") or "")
                 remote = str(entry.get("remote_path") or "")
@@ -286,9 +290,22 @@ def receive(
                 relative = Path(storage)
                 if relative.is_absolute() or ".." in relative.parts:
                     raise SftpError("Некорректный путь вложения в манифесте")
+                expected = int(entry.get("size") or 0)
+                local = db.files_dir / relative
                 target = files_root / relative
                 target.parent.mkdir(parents=True, exist_ok=True)
-                expected = int(entry.get("size") or 0)
+                if local.is_file() and local.stat().st_size == expected:
+                    shutil.copy2(local, target)
+                    done += 1
+                    _emit(on_progress, stage="Файлы", done=done, total=total_files, bytes_done=0, bytes_total=0)
+                else:
+                    to_download.append({"entry": entry, "relative": relative, "expected": expected})
+            for item in to_download:
+                entry = item["entry"]
+                relative = item["relative"]
+                expected = item["expected"]
+                remote = str(entry.get("remote_path") or "")
+                target = files_root / relative
                 def on_get(transferred, total, _done=done, _expected=expected):
                     _emit(
                         on_progress,

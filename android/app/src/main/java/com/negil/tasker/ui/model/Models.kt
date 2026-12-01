@@ -38,6 +38,9 @@ data class Attachment(
     val isImage: Boolean
         get() = mime.startsWith("image/")
 
+    val isVideo: Boolean
+        get() = mime.startsWith("video/")
+
     fun extension(): String =
         filename.substringAfterLast('.', "").uppercase(Locale.forLanguageTag("ru"))
 }

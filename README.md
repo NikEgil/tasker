@@ -4,8 +4,8 @@
 и **Android** (Kotlin + Jetpack Compose). Обе версии работают с одной и той же
 схемой базы SQLite и синхронизируются через ваш собственный **SFTP-сервер**.
 
-- Windows: `1.16.1`
-- Android: `1.9.4` (`com.negil.tasker`)
+- Windows: `1.16.2`
+- Android: `1.9.5` (`com.negil.tasker`)
 
 ## Возможности
 
@@ -42,8 +42,8 @@ tasker/
 
 | Платформа | Файл | Версия |
 |---|---|---|
-| Windows | [Tasker.exe](Tasker.exe) | 1.16.1 |
-| Android | [Tasker.apk](Tasker.apk) | 1.9.4 |
+| Windows | [Tasker.exe](Tasker.exe) | 1.16.2 |
+| Android | [Tasker.apk](Tasker.apk) | 1.9.5 |
 
 
 ## Запуск

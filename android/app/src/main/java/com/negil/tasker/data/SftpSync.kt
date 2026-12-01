@@ -233,41 +233,60 @@ class SftpSync(
                     throw CloudException("Манифест не содержит все вложения базы")
                 }
                 val storagePaths = mapping?.keys?.toList() ?: dbPaths
-                if (storagePaths != null && !lazyAttachments) {
-                    var received = 0
-                    var receivedBytes = 0L
+                filesRoot.mkdirs()
+                if (storagePaths != null) {
                     val totalBytes = storagePaths.sumOf { relative ->
-                        val remotePath = mapping?.get(relative) ?: File(relative).name
                         manifest.files.firstOrNull { it.storagePath == relative }?.size ?: 0L
                     }
+                    // Сохраняем уже существующие локальные файлы, совпадающие по
+                    // размеру, чтобы добавленные с телефона вложения не исчезали
+                    // и не скачивались повторно.
+                    val toDownload = mutableListOf<String>()
+                    var preserved = 0
                     for (relative in storagePaths) {
-                        val remotePath = mapping?.get(relative) ?: File(relative).name
+                        val local = TaskerRepository.safeAttachment(repository.filesDir, relative)
+                        val expected = manifest.files.firstOrNull { it.storagePath == relative }?.size ?: 0L
                         val target = TaskerRepository.safeAttachment(filesRoot, relative)
                             ?: throw CloudException("Некорректный путь вложения: $relative")
-                        target.parentFile?.mkdirs()
-                        client.get(
-                            "$base/tasker_files/$remotePath",
-                            FileOutputStream(target),
-                            progressMonitor { sent ->
-                                onProgress(
-                                    SyncProgressInfo(
-                                        "Файлы",
-                                        received,
-                                        storagePaths.size,
-                                        receivedBytes + sent,
-                                        totalBytes,
-                                    ),
-                                )
-                            },
-                        )
-                        receivedBytes += target.length()
-                        received++
-                        onProgress(
-                            SyncProgressInfo("Файлы", received, storagePaths.size, receivedBytes, totalBytes),
-                        )
+                        if (local?.isFile == true && local.length() == expected) {
+                            target.parentFile?.mkdirs()
+                            local.copyTo(target, overwrite = true)
+                            preserved++
+                        } else if (!lazyAttachments) {
+                            toDownload += relative
+                        }
+                    }
+                    if (!lazyAttachments) {
+                        var received = preserved
+                        var receivedBytes = 0L
+                        for (relative in toDownload) {
+                            val remotePath = mapping?.get(relative) ?: File(relative).name
+                            val target = TaskerRepository.safeAttachment(filesRoot, relative)
+                                ?: throw CloudException("Некорректный путь вложения: $relative")
+                            target.parentFile?.mkdirs()
+                            client.get(
+                                "$base/tasker_files/$remotePath",
+                                FileOutputStream(target),
+                                progressMonitor { sent ->
+                                    onProgress(
+                                        SyncProgressInfo(
+                                            "Файлы",
+                                            received,
+                                            storagePaths.size,
+                                            receivedBytes + sent,
+                                            totalBytes,
+                                        ),
+                                    )
+                                },
+                            )
+                            receivedBytes += target.length()
+                            received++
+                            onProgress(
+                                SyncProgressInfo("Файлы", received, storagePaths.size, receivedBytes, totalBytes),
+                            )
+                        }
                     }
                 }
-                filesRoot.mkdirs()
                 repository.replaceFromSnapshot(dbFile, filesRoot)
                 prefs.edit()
                     .putString("sftp_manifest", manifestToJson(manifest))
