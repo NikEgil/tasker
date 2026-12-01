@@ -4637,6 +4637,18 @@ legend.field-label {
   gap: 6px;
 }
 
+.sync-version-label.is-ok {
+  color: var(--done);
+}
+
+.sync-version-label.is-warning {
+  color: var(--accent);
+}
+
+.sync-version-label.is-error {
+  color: var(--danger);
+}
+
 .sync-version-label {
   color: var(--faint);
   font-size: 8.5px;

@@ -13,8 +13,8 @@ android {
         applicationId = "com.negil.tasker"
         minSdk = 34
         targetSdk = 37
-        versionCode = 37
-        versionName = "1.9.5"
+        versionCode = 40
+        versionName = "1.9.8"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
     }

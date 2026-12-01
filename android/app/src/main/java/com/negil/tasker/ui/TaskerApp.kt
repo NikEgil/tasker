@@ -49,6 +49,8 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.unit.dp
+import com.negil.tasker.data.CloudSyncController
+import com.negil.tasker.data.SftpConnectionMonitor
 import com.negil.tasker.data.SftpSync
 import com.negil.tasker.widget.WidgetOpenRequests
 import com.negil.tasker.widget.WidgetRefresh
@@ -60,6 +62,8 @@ import com.negil.tasker.ui.components.TaskEditorDialog
 import com.negil.tasker.ui.model.AttachmentDraft
 import com.negil.tasker.ui.model.Note
 import com.negil.tasker.ui.model.Project
+import com.negil.tasker.ui.model.ServerStatus
+import com.negil.tasker.ui.model.SyncState
 import com.negil.tasker.ui.model.Task
 import com.negil.tasker.ui.model.TaskDraft
 import com.negil.tasker.ui.model.TaskStatus
@@ -104,6 +108,39 @@ fun TaskerApp() {
     var today by remember { mutableStateOf(LocalDate.now()) }
     val lifecycleOwner = LocalLifecycleOwner.current
     val widgetRequest by WidgetOpenRequests.events.collectAsState()
+
+    val syncState by CloudSyncController.state.collectAsState()
+    val connection by SftpConnectionMonitor.state.collectAsState()
+    LaunchedEffect(Unit) { SftpConnectionMonitor.start(context) }
+    LaunchedEffect(syncState.completedAt) {
+        if (syncState.completedAt > 0L) SftpConnectionMonitor.check(context)
+    }
+    val serverStatus = run {
+        val configured = connection.configured || sftpSync.isConfigured()
+        val localVersion = sftpSync.localVersion()
+        val hasChanges = sftpSync.hasLocalChanges()
+        val cached = syncState.manifest ?: sftpSync.lastManifest
+        val remote = connection.version
+        val state = when {
+            !configured -> SyncState.NOT_CONFIGURED
+            connection.online == false -> SyncState.OFFLINE
+            connection.online == null -> SyncState.CHECKING
+            remote != null && (localVersion < 0 || remote > localVersion) -> SyncState.NEED_RECEIVE
+            hasChanges -> SyncState.NEED_SEND
+            remote != null -> SyncState.SYNCED
+            else -> SyncState.UNKNOWN
+        }
+        ServerStatus(
+            state = state,
+            configured = configured,
+            online = connection.online,
+            localVersion = localVersion.takeIf { it >= 0 },
+            remoteVersion = remote,
+            device = cached?.device,
+            updatedAt = cached?.updatedAt,
+            error = connection.error,
+        )
+    }
 
     val projects: SnapshotStateList<Project> = remember { mutableStateListOf() }
     val archivedProjects: SnapshotStateList<Project> = remember { mutableStateListOf() }
@@ -448,6 +485,7 @@ fun TaskerApp() {
                             onArchiveProject = ::archiveProject,
                             onRestoreProject = ::restoreProject,
                             onRenameProject = { renamingProjectId = it.id },
+                            serverStatus = serverStatus,
                         )
 
                         currentTab == RootTab.CALENDAR -> CalendarScreen(

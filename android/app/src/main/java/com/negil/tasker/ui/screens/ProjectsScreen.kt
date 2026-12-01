@@ -43,11 +43,14 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.negil.tasker.ui.components.ScreenHeader
 import com.negil.tasker.ui.components.TaskerMark
 import com.negil.tasker.ui.model.Project
+import com.negil.tasker.ui.model.ServerStatus
+import com.negil.tasker.ui.model.SyncState
 import com.negil.tasker.ui.model.Task
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -68,6 +71,7 @@ fun ProjectsScreen(
     onArchiveProject: (Project) -> Unit,
     onRestoreProject: (Project) -> Unit,
     onRenameProject: (Project) -> Unit,
+    serverStatus: ServerStatus,
 ) {
     val activeToday = tasks.count { !it.isDone && it.covers(today) }
     val doneToday = tasks.count { it.isDone && it.covers(today) }
@@ -79,6 +83,7 @@ fun ProjectsScreen(
             title = "Tasker",
             subtitle = "Проекты и задачи",
             leading = { TaskerMark() },
+            extra = { ServerStatusLine(serverStatus) },
             actions = {
                 IconButton(onClick = onOpenSettings) {
                     Icon(
@@ -380,4 +385,43 @@ private fun ArchivedProjectCard(
         }
     }
 }
+
+@Composable
+private fun ServerStatusLine(status: ServerStatus) {
+    val color = when (status.state) {
+        SyncState.SYNCED -> Color(0xFF2E7D32)
+        SyncState.NEED_SEND, SyncState.NEED_RECEIVE -> MaterialTheme.colorScheme.tertiary
+        SyncState.OFFLINE -> MaterialTheme.colorScheme.error
+        else -> MaterialTheme.colorScheme.outline
+    }
+    val text = when (status.state) {
+        SyncState.NOT_CONFIGURED -> "Сервер не настроен"
+        SyncState.OFFLINE -> "Нет связи с сервером"
+        SyncState.CHECKING -> "Проверка связи…"
+        SyncState.NEED_SEND -> "Требуется отправка"
+        SyncState.NEED_RECEIVE -> "Требуется скачивание"
+        SyncState.SYNCED -> buildString {
+            append("Синхронизировано")
+            status.remoteVersion?.let { append(" · v").append(it) }
+        }
+        SyncState.UNKNOWN -> "Синхронизация ещё не выполнялась"
+    }
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Box(Modifier.size(7.dp).background(color, CircleShape))
+        Spacer(Modifier.width(6.dp))
+        Text(
+            text,
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+    }
+}
+
+private fun formatServerDate(raw: String): String = runCatching {
+    java.time.Instant.parse(raw)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(DateTimeFormatter.ofPattern("d MMM, HH:mm", Locale.forLanguageTag("ru")))
+}.getOrElse { raw.take(16).replace('T', ' ') }
 

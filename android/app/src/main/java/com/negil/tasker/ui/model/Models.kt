@@ -123,3 +123,24 @@ data class Task(
 }
 
 data class AttachmentStats(val count: Int, val bytes: Long)
+
+enum class SyncState {
+    NOT_CONFIGURED,
+    OFFLINE,
+    CHECKING,
+    NEED_SEND,
+    NEED_RECEIVE,
+    SYNCED,
+    UNKNOWN,
+}
+
+data class ServerStatus(
+    val state: SyncState = SyncState.UNKNOWN,
+    val configured: Boolean = false,
+    val online: Boolean? = null,
+    val localVersion: Int? = null,
+    val remoteVersion: Int? = null,
+    val device: String? = null,
+    val updatedAt: String? = null,
+    val error: String? = null,
+)

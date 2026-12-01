@@ -33,6 +33,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -48,6 +49,7 @@ import androidx.core.content.ContextCompat
 import com.negil.tasker.data.CloudManifest
 import com.negil.tasker.data.CloudSyncAction
 import com.negil.tasker.data.CloudSyncController
+import com.negil.tasker.data.SftpConnectionMonitor
 import com.negil.tasker.data.SftpSync
 import com.negil.tasker.data.TaskerRepository
 import com.negil.tasker.ui.model.AttachmentStats
@@ -74,6 +76,7 @@ fun CloudSyncSection(
     }
     val scope = rememberCoroutineScope()
     val syncState by CloudSyncController.state.collectAsState()
+    val connection by SftpConnectionMonitor.state.collectAsState()
     val notificationPermission = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestPermission(),
     ) { }
@@ -88,7 +91,9 @@ fun CloudSyncSection(
     var localStats by remember { mutableStateOf(AttachmentStats(0, 0)) }
     var busy by remember { mutableStateOf(false) }
     var message by remember { mutableStateOf<String?>(null) }
+    var messageIsError by remember { mutableStateOf(false) }
     var confirm by remember { mutableStateOf<CloudAction?>(null) }
+    var confirmNewer by remember { mutableStateOf<Int?>(null) }
     var lastManifest by remember { mutableStateOf<CloudManifest?>(null) }
     var handledCompletionAt by rememberSaveable { mutableStateOf(0L) }
 
@@ -108,8 +113,14 @@ fun CloudSyncSection(
             busy = true
             message = null
             runCatching { block() }
-                .onSuccess { message = it }
-                .onFailure { message = it.message ?: it.javaClass.simpleName }
+                .onSuccess {
+                    message = it
+                    messageIsError = false
+                }
+                .onFailure {
+                    message = it.message ?: it.javaClass.simpleName
+                    messageIsError = true
+                }
             busy = false
         }
     }
@@ -144,6 +155,16 @@ fun CloudSyncSection(
         )
     }
 
+    fun requestSend() {
+        val remote = connection.version
+        val local = sftp.localVersion()
+        if (remote != null && local >= 0 && remote > local) {
+            confirmNewer = remote
+        } else {
+            confirm = CloudAction.SEND
+        }
+    }
+
     LaunchedEffect(syncState.completedAt) {
         if (syncState.completedAt == 0L ||
             syncState.completedAt == handledCompletionAt
@@ -152,6 +173,7 @@ fun CloudSyncSection(
         }
         handledCompletionAt = syncState.completedAt
         message = syncState.message
+        messageIsError = syncState.error
         syncState.manifest?.let { lastManifest = it }
         if (syncState.action == CloudSyncAction.RECEIVE) {
             refreshLocalStats()
@@ -216,13 +238,30 @@ fun CloudSyncSection(
             Spacer(Modifier.height(10.dp))
 
             val connected = sftp.isConfigured()
+            val online = connection.online
             if (connected && !sftpEditing) {
                 Column(modifier = Modifier.fillMaxWidth()) {
                     Text(
-                        "SFTP-сервер подключён",
+                        when {
+                            online == true -> "Сервер доступен"
+                            online == false -> "Нет связи с сервером"
+                            connection.checking -> "Проверка связи…"
+                            else -> "Сервер настроен"
+                        },
                         style = MaterialTheme.typography.bodyMedium,
-                        color = MaterialTheme.colorScheme.primary,
+                        color = when {
+                            online == false -> MaterialTheme.colorScheme.error
+                            online == true -> MaterialTheme.colorScheme.primary
+                            else -> MaterialTheme.colorScheme.onSurfaceVariant
+                        },
                     )
+                    if (online == false && !connection.error.isNullOrBlank()) {
+                        Text(
+                            connection.error.orEmpty(),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.error,
+                        )
+                    }
                     Text(
                         "${sftp.user()}@${sftp.host()}:${sftp.port()} · /${sftp.root()}",
                         style = MaterialTheme.typography.labelSmall,
@@ -345,15 +384,15 @@ fun CloudSyncSection(
                 horizontalArrangement = Arrangement.spacedBy(8.dp),
             ) {
                 Button(
-                    onClick = { confirm = CloudAction.SEND },
-                    enabled = !busy && !syncState.running && connected,
+                    onClick = { requestSend() },
+                    enabled = !busy && !syncState.running && connected && online == true,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("Отправить")
                 }
                 Button(
                     onClick = { confirm = CloudAction.RECEIVE },
-                    enabled = !busy && !syncState.running && connected,
+                    enabled = !busy && !syncState.running && connected && online == true,
                     modifier = Modifier.weight(1f),
                 ) {
                     Text("Скачать")
@@ -408,12 +447,10 @@ fun CloudSyncSection(
                 Text(
                     it,
                     style = MaterialTheme.typography.bodySmall,
-                    color = if (it.startsWith("Скачано") || it.startsWith("Отправлено") ||
-                        it.contains("подключён")
-                    ) {
-                        MaterialTheme.colorScheme.primary
-                    } else {
+                    color = if (messageIsError) {
                         MaterialTheme.colorScheme.error
+                    } else {
+                        MaterialTheme.colorScheme.primary
                     },
                 )
             }
@@ -446,10 +483,20 @@ fun CloudSyncSection(
             val manifest = lastManifest ?: sftp.lastManifest
             Spacer(Modifier.height(8.dp))
             Text(
-                if (manifest != null) {
-                    "На сервере: v${manifest.version} · ${manifest.device}"
-                } else {
-                    "На сервере: версии нет"
+                buildString {
+                    if (manifest != null) {
+                        append("На сервере: v").append(manifest.version)
+                        manifest.device.takeIf { it.isNotBlank() }?.let {
+                            append(" · ").append(it)
+                        }
+                        manifest.updatedAt?.takeIf { it.isNotBlank() }?.let {
+                            append(" · ").append(formatServerDate(it))
+                        }
+                    } else if (connected) {
+                        append("Сервер настроен · версии нет")
+                    } else {
+                        append("Сервер не настроен")
+                    }
                 },
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
@@ -494,6 +541,31 @@ fun CloudSyncSection(
                 )
             }
         }
+    }
+
+    val newer = confirmNewer
+    if (newer != null) {
+        AlertDialog(
+            onDismissRequest = { confirmNewer = null },
+            title = { Text("На сервере более новая версия") },
+            text = {
+                Text(
+                    "На сервере версия v$newer, локально синхронизирована " +
+                        "v${sftp.localVersion()}. Отправка перезапишет серверную версию.",
+                )
+            },
+            confirmButton = {
+                TextButton(
+                    onClick = {
+                        confirmNewer = null
+                        confirm = CloudAction.SEND
+                    },
+                ) { Text("Всё равно отправить") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmNewer = null }) { Text("Отмена") }
+            },
+        )
     }
 
     val action = confirm
@@ -544,6 +616,15 @@ fun CloudSyncSection(
         )
     }
 }
+
+private fun formatServerDate(raw: String): String = runCatching {
+    java.time.Instant.parse(raw)
+        .atZone(java.time.ZoneId.systemDefault())
+        .format(java.time.format.DateTimeFormatter.ofPattern(
+            "d MMM, HH:mm",
+            java.util.Locale.forLanguageTag("ru"),
+        ))
+}.getOrElse { raw.take(16).replace('T', ' ') }
 
 private fun formatBytes(value: Long): String {
     if (value <= 0) return "0 Б"

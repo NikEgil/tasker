@@ -78,6 +78,15 @@ class SftpSync(
         }
     }
 
+    suspend fun remoteVersion(): Int? = withContext(Dispatchers.IO) {
+        if (!isConfigured()) return@withContext null
+        runCatching {
+            withClient { client, _, _ ->
+                readManifest(client, "${root().ifBlank { "tasker" }}/sync-meta.json")?.version
+            }
+        }.getOrNull()
+    }
+
     suspend fun downloadAttachment(relative: String): File = withContext(Dispatchers.IO) {
         val target = TaskerRepository.safeAttachment(repository.filesDir, relative)
             ?: throw CloudException("Некорректный путь вложения")

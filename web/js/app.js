@@ -87,6 +87,7 @@ const elements = {
   chatBackdrop: document.getElementById("chat-backdrop"),
   board: document.getElementById("board"),
   syncVersionCard: document.getElementById("sync-version-card"),
+  syncVersionStatus: document.getElementById("sync-version-status"),
   syncVersionNumber: document.getElementById("sync-version-number"),
   syncVersionMeta: document.getElementById("sync-version-meta"),
   syncVersionDate: document.getElementById("sync-version-date"),
@@ -109,6 +110,7 @@ let wasMobile = null;
 let projectDragId = null;
 let projectOrderBusy = false;
 let quickSyncBusy = false;
+let quickSyncChecking = false;
 let quickSyncRemoteRequest = 0;
 
 const CHAT_WIDTH_KEY = "tasker-chat-width";
@@ -1086,6 +1088,17 @@ function renderQuickSync() {
   const remote = provider.remote;
   const last = sync.last_sync || {};
   const version = remote?.version ?? last?.version ?? null;
+  if (quickSyncChecking && provider.configured) {
+    elements.syncVersionStatus.textContent = "Проверка связи…";
+    elements.syncVersionStatus.classList.remove("is-ok", "is-warning", "is-error");
+    elements.syncVersionNumber.textContent = version ? `v${version}` : "—";
+    elements.syncVersionMeta.textContent = "SFTP · проверка связи";
+    elements.syncVersionDate.textContent = "Проверка связи…";
+    elements.quickSyncPush.disabled = true;
+    elements.quickSyncPull.disabled = true;
+    elements.syncVersionDot.classList.remove("is-online");
+    return;
+  }
   const localWrite = state.info?.db?.last_write_at;
   const hasLocalChanges = Boolean(
     last.at &&
@@ -1104,8 +1117,35 @@ function renderQuickSync() {
       !hasLocalChanges
   );
 
-  elements.quickSyncPush.disabled = !provider.configured || quickSyncBusy;
-  elements.quickSyncPull.disabled = !provider.configured || quickSyncBusy;
+  const offline = Boolean(provider.configured && sync.remote_error);
+  const remoteVersion = remote?.version ?? null;
+  const localVersion = last?.version ?? null;
+  let statusText = "Синхронизация не выполнялась";
+  let statusTone = "muted";
+  if (!provider.configured) {
+    statusText = "Сервер не настроен";
+  } else if (offline) {
+    statusText = "Нет связи с сервером";
+    statusTone = "error";
+  } else if (remoteVersion != null && (localVersion == null || remoteVersion > localVersion)) {
+    statusText = "Требуется скачивание";
+    statusTone = "warning";
+  } else if (hasLocalChanges) {
+    statusText = "Требуется отправка";
+    statusTone = "warning";
+  } else if (localVersion != null) {
+    statusText = "Синхронизировано";
+    statusTone = "ok";
+  }
+  if (elements.syncVersionStatus) {
+    elements.syncVersionStatus.textContent = statusText;
+    elements.syncVersionStatus.classList.toggle("is-ok", statusTone === "ok");
+    elements.syncVersionStatus.classList.toggle("is-warning", statusTone === "warning");
+    elements.syncVersionStatus.classList.toggle("is-error", statusTone === "error");
+  }
+
+  elements.quickSyncPush.disabled = !provider.configured || offline || quickSyncBusy;
+  elements.quickSyncPull.disabled = !provider.configured || offline || quickSyncBusy;
   elements.syncVersionDot.classList.toggle("is-online", synced);
   elements.syncVersionDot.classList.remove("is-warning");
   elements.syncVersionMeta.classList.toggle("is-warning", hasLocalChanges);
@@ -1116,8 +1156,8 @@ function renderQuickSync() {
 
   if (!provider.configured) {
     elements.syncVersionNumber.textContent = "—";
-    elements.syncVersionMeta.textContent = "Синхронизация не настроена";
-    elements.syncVersionDate.textContent = "На Диске: —";
+    elements.syncVersionMeta.textContent = "Сервер не настроен";
+    elements.syncVersionDate.textContent = "Подключение: —";
     elements.syncVersionDot.title = "Синхронизация не настроена";
     elements.syncVersionDot.setAttribute("aria-label", "Синхронизация не настроена");
     elements.syncVersionCard.title = "Открыть настройки синхронизации";
@@ -1126,21 +1166,20 @@ function renderQuickSync() {
 
   elements.syncVersionNumber.textContent = version ? `v${version}` : "—";
   const device = remote?.device || last.device || "";
-  const place = `${provider.label}${device ? ` · ${device}` : ""}`;
-  elements.syncVersionMeta.textContent = version
-    ? `${place}${hasLocalChanges ? " · есть изменения" : ""}`
-    : "На Диске пока нет версии";
+  elements.syncVersionMeta.textContent =
+    `${provider.label} · подключено${hasLocalChanges ? " · есть изменения" : ""}`;
 
-  if (remote?.updated_at) {
-    elements.syncVersionDate.textContent = `На Диске: ${formatSyncDate(
-      remote.updated_at
-    )}${synced ? " · совпадает" : hasLocalChanges ? " · есть изменения" : " · отличается"}`;
+  if (offline) {
+    elements.syncVersionDate.textContent = sync.remote_error || "Сервер недоступен";
+  } else if (remote?.updated_at) {
+    elements.syncVersionDate.textContent =
+      `${device || "—"} · ${formatSyncDate(remote.updated_at)}` +
+      (synced ? " · совпадает" : hasLocalChanges ? " · есть изменения" : " · отличается");
   } else if (last.at) {
-    elements.syncVersionDate.textContent = `Последняя синхронизация: ${formatSyncDate(
-      last.at
-    )}`;
+    elements.syncVersionDate.textContent =
+      `${last.device || "—"} · ${formatSyncDate(last.at)} · последняя синхронизация`;
   } else {
-    elements.syncVersionDate.textContent = "На Диске: —";
+    elements.syncVersionDate.textContent = "На сервере версии ещё нет";
   }
 
   const stateText = synced
@@ -1154,18 +1193,29 @@ function renderQuickSync() {
 }
 
 async function refreshQuickSync({ refreshRemote = false } = {}) {
-  renderQuickSync();
-  if (!refreshRemote) return;
+  if (!refreshRemote) {
+    renderQuickSync();
+    return;
+  }
   const provider = syncProviderInfo();
-  if (!provider.configured) return;
+  if (!provider.configured) {
+    renderQuickSync();
+    return;
+  }
+  quickSyncChecking = true;
+  renderQuickSync();
   const request = ++quickSyncRemoteRequest;
   try {
     const sync = await api.syncStatus(true);
     if (request !== quickSyncRemoteRequest) return;
     state.info = { ...state.info, sync };
-    renderQuickSync();
   } catch (error) {
     /* последняя известная версия остаётся в виджете */
+  } finally {
+    if (request === quickSyncRemoteRequest) {
+      quickSyncChecking = false;
+      renderQuickSync();
+    }
   }
 }
 
@@ -1173,7 +1223,7 @@ function setQuickSyncBusy(value) {
   quickSyncBusy = value;
   const pushLabel = elements.quickSyncPush.querySelector("span");
   const pullLabel = elements.quickSyncPull.querySelector("span");
-  if (pushLabel) pushLabel.textContent = value ? "Отправляю…" : "На Диск";
+  if (pushLabel) pushLabel.textContent = value ? "Отправляю…" : "Отправить";
   if (pullLabel) pullLabel.textContent = value ? "Скачиваю…" : "Скачать";
   renderQuickSync();
 }
@@ -1227,8 +1277,23 @@ async function quickSyncSend() {
     toast("Сначала настройте синхронизацию", "info");
     return;
   }
+  if (sync?.remote_error) {
+    toast("Нет связи с сервером", "error");
+    return;
+  }
+  if (sync?.remote && sync?.last_sync?.version != null && sync.remote.version > sync.last_sync.version) {
+    const proceed = await confirmDialog({
+      title: "На сервере более новая версия",
+      message:
+        `На сервере v${sync.remote.version} (${sync.remote.device || "—"}), ` +
+        `локально v${sync.last_sync.version}. Отправка перезапишет серверную версию.`,
+      confirmLabel: "Всё равно отправить",
+      danger: true,
+    });
+    if (!proceed) return;
+  }
   const confirmed = await confirmDialog({
-    title: "Отправить данные на Диск?",
+    title: "Отправить данные на сервер?",
     message: `Текстовая база и файлы будут отправлены на ${provider.label}.`,
     confirmLabel: "Отправить",
     danger: false,
@@ -1239,7 +1304,7 @@ async function quickSyncSend() {
   try {
     const result = await api.syncSend();
     state.info = { ...state.info, sync: result.sync || state.info.sync };
-    toast("Данные отправлены на Диск", "success");
+    toast("Данные отправлены на сервер", "success");
     await refreshInfo();
     await refreshQuickSync({ refreshRemote: true });
   } catch (error) {
@@ -1259,12 +1324,16 @@ async function quickSyncReceive() {
     toast("Сначала настройте синхронизацию", "info");
     return;
   }
+  if (sync?.remote_error) {
+    toast("Нет связи с сервером", "error");
+    return;
+  }
   const version = sync?.remote?.version ?? sync?.last_sync?.version;
   const confirmed = await confirmDialog({
-    title: "Скачать данные с Диска?",
+    title: "Скачать данные с сервера?",
     message: version
-      ? `Локальная база и файлы будут заменены версией ${version} с Диска. Перед заменой будет создана резервная копия.`
-      : "Локальная база и файлы будут заменены версией с Диска. Перед заменой будет создана резервная копия.",
+      ? `Локальная база и файлы будут заменены версией ${version} с сервера. Перед заменой будет создана резервная копия.`
+      : "Локальная база и файлы будут заменены версией с сервера. Перед заменой будет создана резервная копия.",
     confirmLabel: "Скачать",
     danger: true,
   });
@@ -1510,8 +1579,8 @@ function openSettingsModal() {
             </div>
           </div>
           <div class="sync-actions">
-            <button type="button" class="btn btn-quiet" data-act="sync-receive">${icon("download")}<span>Скачать с сервера</span></button>
-            <button type="button" class="btn btn-primary" data-act="sync-send">${icon("database")}<span>Отправить на сервер</span></button>
+            <button type="button" class="btn btn-quiet" data-act="sync-receive">${icon("download")}<span>Скачать</span></button>
+            <button type="button" class="btn btn-primary" data-act="sync-send">${icon("database")}<span>Отправить</span></button>
           </div>
           <p class="db-meta">Синхронизируются база и вложения. Выше показаны версии на сервере и на этом компьютере.</p>
         </div>
@@ -1667,6 +1736,7 @@ function openSettingsModal() {
           const sftpStatus = overlay.querySelector("#sftp-status");
           const sftpTestButton = overlay.querySelector('[data-act="sftp-test"]');
           let syncBusy = false;
+          let syncOffline = false;
           let drivePollTimer = null;
           let syncProgressTimer = null;
 
@@ -1734,6 +1804,8 @@ function openSettingsModal() {
             const hasChanges = Boolean(
               last.at && localWrite && Date.parse(localWrite) > Date.parse(last.at)
             );
+            const offline = Boolean(sync.remote_error);
+            syncOffline = offline;
             const serverText = remote
               ? `На сервере: v${remote.version ?? "—"} · ${remote.device || "—"} · ${
                   remote.updated_at ? formatFullDate(remote.updated_at) : "—"
@@ -1754,10 +1826,17 @@ function openSettingsModal() {
             const localText = last.version != null
               ? `Локально: v${last.version} · ${last.device || "—"}`
               : "Локально: ещё не синхронизировалось";
-            syncRemoteTitle.textContent = serverText;
-            syncRemoteLast.textContent = statusText
-              ? `${localText} · ${statusText}`
-              : localText;
+            if (offline) {
+              syncRemoteTitle.textContent = "Нет связи с сервером";
+              syncRemoteLast.textContent = sync.remote_error || "Сервер недоступен";
+            } else {
+              syncRemoteTitle.textContent = serverText;
+              syncRemoteLast.textContent = statusText
+                ? `${localText} · ${statusText}`
+                : localText;
+            }
+            syncSendButton.disabled = offline;
+            syncReceiveButton.disabled = offline;
             if (driveStatus) {
               driveStatus.textContent = drive.connected
                 ? "Google Диск подключён"
@@ -1765,11 +1844,13 @@ function openSettingsModal() {
               driveDisconnectButton.hidden = !drive.connected;
             }
             if (sftpStatus) {
-              sftpStatus.textContent = sftp.configured
-                ? sftp.fingerprint
-                  ? `Подключён · ${sftp.fingerprint}`
-                  : "SFTP настроен"
-                : "SFTP не настроен";
+              sftpStatus.textContent = offline
+                ? "Нет связи с сервером"
+                : sftp.configured
+                  ? sftp.fingerprint
+                    ? `Подключён · ${sftp.fingerprint}`
+                    : "SFTP настроен"
+                  : "SFTP не настроен";
             }
             if (yandexStatus) {
               yandexStatus.textContent = yandex.connected
@@ -1842,8 +1923,8 @@ function openSettingsModal() {
           const setSyncBusy = (value) => {
             syncBusy = value;
             syncBrowseButton.disabled = value;
-            syncSendButton.disabled = value;
-            syncReceiveButton.disabled = value;
+            syncSendButton.disabled = value || syncOffline;
+            syncReceiveButton.disabled = value || syncOffline;
             syncFolderInput.disabled = value;
             syncDeviceInput.disabled = value;
             syncModeInput.disabled = value;
@@ -2028,15 +2109,28 @@ function openSettingsModal() {
                 toast("Сначала подключите Яндекс Диск", "error");
                 return;
               }
+              if (sync.remote_error) {
+                toast("Нет связи с сервером", "error");
+                return;
+              }
               const remote = sync.remote;
-              const targetName =
-                sync.mode === "yandex"
-                  ? "Яндекс Диск"
-                  : sync.mode === "drive"
-                    ? "Google Диск"
-                    : sync.mode === "sftp"
-                      ? "SFTP-сервер"
-                      : "папку Google Диска";
+              const targetName = "SFTP-сервер";
+              if (
+                remote &&
+                sync.last_sync?.version != null &&
+                remote.version > sync.last_sync.version
+              ) {
+                const proceed = await confirmDialog({
+                  title: "На сервере более новая версия",
+                  message:
+                    `На сервере v${remote.version} (${remote.device || "—"}), ` +
+                    `локально v${sync.last_sync.version}. ` +
+                    "Отправка перезапишет серверную версию.",
+                  confirmLabel: "Всё равно отправить",
+                  danger: true,
+                });
+                if (!proceed) return;
+              }
               const confirmed = await confirmDialog({
                 title: "Отправить данные на сервер?",
                 message: remote
@@ -2057,7 +2151,7 @@ function openSettingsModal() {
             } finally {
               stopSyncProgress();
               setSyncBusy(false);
-              syncSendButton.querySelector("span").textContent = "Отправить на сервер";
+              syncSendButton.querySelector("span").textContent = "Отправить";
             }
           });
 
@@ -2098,7 +2192,7 @@ function openSettingsModal() {
             } finally {
               stopSyncProgress();
               setSyncBusy(false);
-              syncReceiveButton.querySelector("span").textContent = "Скачать с сервера";
+              syncReceiveButton.querySelector("span").textContent = "Скачать";
             }
           });
 
@@ -2698,6 +2792,7 @@ async function init() {
     renderSettingsSubtitle();
     renderQuickSync();
     refreshQuickSync({ refreshRemote: true });
+    window.setInterval(() => refreshQuickSync({ refreshRemote: true }), 60_000);
     showPendingFlash();
 
     const wantedCalendar = parseCalendarHash();

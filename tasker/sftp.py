@@ -55,7 +55,7 @@ class SftpConnection:
                 pass
 
 
-def connect(settings: dict[str, Any]) -> SftpConnection:
+def connect(settings: dict[str, Any], timeout: int = 20) -> SftpConnection:
     import paramiko
 
     host = str(settings.get("sftp_host") or "").strip()
@@ -65,21 +65,32 @@ def connect(settings: dict[str, Any]) -> SftpConnection:
     if not host or not user or not password:
         raise SftpError("Укажите хост, пользователя и пароль SFTP")
 
-    transport = paramiko.Transport((host, port))
-    transport.start_client(timeout=20)
-    transport.auth_password(user, password)
-    sftp = paramiko.SFTPClient.from_transport(transport)
-    key = transport.get_remote_server_key()
-    digest = hashlib.sha256(key.asbytes()).digest()
-    fingerprint = "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
-    pinned = str(settings.get("sftp_fingerprint") or "").strip()
-    if pinned and pinned != fingerprint:
-        sftp.close()
-        transport.close()
-        raise SftpError(
-            f"Отпечаток ключа сервера изменился: {fingerprint} (ожидался {pinned})"
-        )
-    return SftpConnection(transport, sftp, fingerprint)
+    transport = None
+    try:
+        transport = paramiko.Transport((host, port))
+        transport.start_client(timeout=timeout)
+        transport.auth_password(user, password)
+        sftp = paramiko.SFTPClient.from_transport(transport)
+        key = transport.get_remote_server_key()
+        digest = hashlib.sha256(key.asbytes()).digest()
+        fingerprint = "SHA256:" + base64.b64encode(digest).decode().rstrip("=")
+        pinned = str(settings.get("sftp_fingerprint") or "").strip()
+        if pinned and pinned != fingerprint:
+            sftp.close()
+            transport.close()
+            raise SftpError(
+                f"Отпечаток ключа сервера изменился: {fingerprint} (ожидался {pinned})"
+            )
+        return SftpConnection(transport, sftp, fingerprint)
+    except SftpError:
+        raise
+    except Exception as exc:  # noqa: BLE001
+        if transport is not None:
+            try:
+                transport.close()
+            except Exception:
+                pass
+        raise SftpError(f"Нет связи с сервером: {exc}") from exc
 
 
 def _root(settings: dict[str, Any]) -> str:
@@ -144,7 +155,7 @@ def _write_manifest(sftp: "paramiko.SFTPClient", path: str, manifest: dict[str, 
 
 
 def remote_manifest(settings: dict[str, Any]) -> dict[str, Any] | None:
-    conn = connect(settings)
+    conn = connect(settings, timeout=8)
     try:
         base = _root(settings)
         return _read_manifest(conn.sftp, f"{base}/{MANIFEST_NAME}")

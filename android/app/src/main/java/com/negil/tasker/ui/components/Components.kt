@@ -100,6 +100,7 @@ fun ScreenHeader(
     title: String,
     subtitle: String? = null,
     leading: (@Composable () -> Unit)? = null,
+    extra: (@Composable () -> Unit)? = null,
     actions: @Composable RowScope.() -> Unit = {},
 ) {
     Row(
@@ -127,6 +128,10 @@ fun ScreenHeader(
                     style = MaterialTheme.typography.bodySmall,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+            }
+            if (extra != null) {
+                Spacer(Modifier.height(3.dp))
+                extra()
             }
         }
         Row(
